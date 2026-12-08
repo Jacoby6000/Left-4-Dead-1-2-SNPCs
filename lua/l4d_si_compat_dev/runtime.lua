@@ -19,13 +19,13 @@ net.Receive("l4d_si_compat.runtime_result", function(length, ply)
 	if ply ~= player.GetAll()[1] or length > 8192 then return end
 	report.client = util.JSONToTable(net.ReadString())
 end)
-local classes = {"npc_vj_l4d2_boomer", "npc_vj_l4d2_boomette", "npc_vj_l4d2_hunter", "npc_vj_l4d2_smoker", "npc_vj_l4d2_charger", "npc_vj_l4d2_jockey", "npc_vj_l4d2_spitter", "npc_vj_l4d2_tank", "npc_vj_l4d2_witch_s", "npc_vj_l4d2_witch_w"}
+local classes = {"npc_vj_l4d2_boomer", "npc_vj_l4d2_boomette", "npc_vj_l4d2_hunter", "npc_vj_l4d_hunter", "npc_vj_l4d2_smoker", "npc_vj_l4d2_charger", "npc_vj_l4d2_jockey", "npc_vj_l4d2_spitter", "npc_vj_l4d2_tank", "npc_vj_l4d2_witch_s", "npc_vj_l4d2_witch_w"}
 local function actor(index, ply)
 	local class = classes[index]
 	if not class then
 		net.Start("l4d_si_compat.runtime") net.Send(ply)
 		timer.Simple(1, function()
-			check("client realm and dependency initialized", function() assert(report.client and report.client.vj and report.client.player, "Client baseline missing") end)
+			check("client realm and dependency initialized", function() assert(report.client and report.client.vj and report.client.player and report.client.hunter and report.client.hunter_variant, "Client baseline/variant entrypoint missing") end)
 			finish()
 		end)
 		return
@@ -39,6 +39,9 @@ local function actor(index, ply)
 		assert(entity:IsNPC(), "Expected native NPC provider")
 		report.actors[class] = {model = entity:GetModel(), health = entity:Health(), base = entity.Base}
 	end)
+	if class == "npc_vj_l4d2_hunter" or class == "npc_vj_l4d_hunter" then
+		check(class .. " inherited initialization executes", function() assert(IsValid(entity) and isnumber(entity.nextBacteria), "Hunter initialization sentinel missing") end)
+	end
 	timer.Simple(2, function()
 		if IsValid(entity) then entity:Remove() end
 		timer.Simple(0.2, function()

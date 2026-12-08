@@ -18,7 +18,7 @@ The initial VJ artifact is now downloaded unmounted and independently path/CRC-a
 
 `scripts/test-runtime.ps1` runs an opt-in, consumed-marker stock-map baseline with AI disabled, checking real server construction/removal and client loading. It leases only this clone and the pinned VJ directory, captures errors/reports under ignored `logs/`, and kills only its own process. This is **not** an ability/navigation/multiplayer test. Initial dependency preparation has been done locally; a standalone reproducible preparation command is a follow-up before wider use.
 
-At this checkpoint **no engine run of this fork is accepted**. There are no claims that every actor loads, abilities work, pinned players release safely, VJ NPCs traverse NAV-only L4D2 maps, or distinct clients behave correctly. The accepted Onslaught common/Director/weapon pilot is in a separate repository and remains unchanged/unadvertised for specials.
+Latest accepted checkpoint: **26/26 real server/client construction/removal baseline checks**, clean addon-error log, on Windows x86-64 GMod `2026.12.03` / pinned VJ Base `3.2.0`. There are still no claims that abilities work, pinned players release safely, VJ NPCs traverse NAV-only L4D2 maps, or distinct clients behave correctly. The accepted Onslaught common/Director/weapon pilot is in a separate repository and remains unchanged/unadvertised for specials.
 
 ## Acceptance sequence
 
@@ -30,4 +30,8 @@ At this checkpoint **no engine run of this fork is accepted**. There are no clai
 
 ## Findings/evidence
 
-Pending initial real-engine baseline. Static historical/reupload findings are hypotheses to verify against this exact upstream revision, not patches to copy indiscriminately. Upstream `to-do.txt` is retained unchanged.
+Initial real-engine run: **22 construction/removal/client assertions passed**, but the run was correctly rejected for an unhandled load error: `AddCSLuaFile: Couldn't find 'cl_init.lua'`, originating at `lua/entities/npc_vj_l4d_hunter/init.lua:1`. Evidence: ignored `logs/runtime-results.json` and `logs/runtime-console.log`.
+
+The L4D1 Hunter variant now has a client entrypoint including its own shared metadata while inheriting the L4D2 Hunter's client behavior. This avoids duplicating global pounce receivers. The expanded baseline constructs/removes that variant and checks both Hunter initialization sentinels and client availability. The rerun passes **26/26** with clean addon-error logs; this is not full ability acceptance. Static command `python -m unittest discover -s tests -v` passes **2/2** narrow entrypoint regressions and is not a GLua parser/runtime substitute.
+
+The exact VJ 3.2.0 source still calls `CustomOnInitialize` through its compatibility path (`npc_vj_creature_base/init.lua`); no speculative global alias or wholesale hook rename is needed for that method. Static historical/reupload findings remain hypotheses to verify against this exact revision, not patches to copy indiscriminately. Upstream `to-do.txt` is retained unchanged.
