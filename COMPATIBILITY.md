@@ -1,0 +1,33 @@
+# Current-engine compatibility restoration
+
+## Source and scope
+
+- Upstream: [Hirasmous/Left-4-Dead-1-2-SNPCs](https://github.com/Hirasmous/Left-4-Dead-1-2-SNPCs).
+- Fork: [Jacoby6000/Left-4-Dead-1-2-SNPCs](https://github.com/Jacoby6000/Left-4-Dead-1-2-SNPCs).
+- Imported upstream baseline: `461d5ff0923d7afaa347b1ed3d0cf26152a109a6` (2024-12-28).
+- Work branch: `compat/current-gmod-vjbase`.
+- Goal: restore this **original source**, not build on the third-party compatibility reupload, against current Garry's Mod/VJ Base, then validate real Special Infected lifecycle and the separate Onslaught integration.
+
+Upstream describes an unfinished revamp and unresolved Witch work. Its notices/attribution remain intact. This fork does not establish a new general redistribution/relicensing permission, official endorsement, or a ready Workshop release.
+
+## Dependency and runtime status
+
+Current target under review: Windows x86-64 Garry's Mod and VJ Base 3.2.0. Exact downloaded VJ package identity, API findings and real runtime baseline must be recorded before claiming compatibility. Dependency source/assets remain ignored and unmodified under `external/`; no dependency is silently vendored.
+
+The initial VJ artifact is now downloaded unmounted and independently path/CRC-audited: Workshop `131759821`, 82,069,645 bytes, SHA-256 `0b0e172dc59a0164c4fcb99f1ec08ef0e975fa18a660b3c48d1aaa2f7fbb6571`, **747** extracted files, source `VJBASE_VERSION = "3.2.0"`. `dependency-lock.json` also anchors a canonical prepared-tree digest; the opt-in runner rechecks package and complete prepared tree before leasing its link. The one-time archive audit used independently authored local inspection tooling from the adjacent restoration workspace; no Onslaught gameplay/source/assets or third-party compatibility patch were copied here.
+
+`scripts/test-runtime.ps1` runs an opt-in, consumed-marker stock-map baseline with AI disabled, checking real server construction/removal and client loading. It leases only this clone and the pinned VJ directory, captures errors/reports under ignored `logs/`, and kills only its own process. This is **not** an ability/navigation/multiplayer test. Initial dependency preparation has been done locally; a standalone reproducible preparation command is a follow-up before wider use.
+
+At this checkpoint **no engine run of this fork is accepted**. There are no claims that every actor loads, abilities work, pinned players release safely, VJ NPCs traverse NAV-only L4D2 maps, or distinct clients behave correctly. The accepted Onslaught common/Director/weapon pilot is in a separate repository and remains unchanged/unadvertised for specials.
+
+## Acceptance sequence
+
+1. Review/pin VJ Base; isolated server/client load and actor construction on a known stock map. Record actual errors and repair incrementally.
+2. Test each ability's start, active state, cancellation/release, death/removal and victim disconnect. Preserve real inventory/ammo, viewmodel, parent, collision and movement state.
+3. Test simultaneous instances and delayed callbacks; no globally overwritten per-actor hooks or stale releases.
+4. Two real clients: ability targeting/effects, rescue, release, reconnect and cleanup. Keep distinct-account, Internet and dedicated-hosting limits explicit.
+5. Separately test factions, bounded special budgets, phase fencing and traversal on the admitted Onslaught L4D2/NAV-only maps. Do not infer this from stock-map success.
+
+## Findings/evidence
+
+Pending initial real-engine baseline. Static historical/reupload findings are hypotheses to verify against this exact upstream revision, not patches to copy indiscriminately. Upstream `to-do.txt` is retained unchanged.

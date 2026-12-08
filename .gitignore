@@ -1,0 +1,7 @@
+# Local dependency checkouts/packages, generated diagnostics and tooling state.
+external/
+logs/
+__pycache__/
+.venv/
+.ruff_cache/
+.mypy_cache/

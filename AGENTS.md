@@ -1,0 +1,13 @@
+# Compatibility-fork guidance
+
+- This is the user-directed fork of `Hirasmous/Left-4-Dead-1-2-SNPCs`, based on upstream commit `461d5ff0923d7afaa347b1ed3d0cf26152a109a6`. Preserve upstream copyright notices, credits and original assets. Do not add a replacement license or claim upstream permission/endorsement merely because the repository was forked.
+- The user authorized a GitHub fork and compatibility patches. Work on `compat/current-gmod-vjbase`; use incremental commits/pushes to this fork. Do not publish Workshop packages or copy unrelated Onslaught source/assets into this repository.
+- Source is Garry's Mod GLua, not standard Lua. Verify engine APIs against the Facepunch wiki and VJ APIs against the exact pinned dependency source before changing them. Deprecated does not automatically mean broken.
+- Keep upstream behavior unless compatibility or safety requires a change; avoid mass formatting. Record reproducible runtime failures before calling a suspected API change a confirmed cause.
+- External dependencies stay ignored, unmodified and pinned by exact identity. The unrelated public compatibility reupload is review evidence only, not the patch source or an accepted release.
+- Verify initialization/client and server realms, then real abilities and release/cleanup, then two real clients. Do not equate registration, mounted assets, line-of-sight movement or successful NAV loading with complete Special Infected/navigation support.
+- Pinned/grabbed players require exact per-actor/per-victim state and bounded release on actor/victim death, removal, disconnect, reset and cancellation. Preserve unrelated visibility, collision, movement, viewmodel and inventory state; never grant arbitrary client-supplied weapon classes.
+- Avoid instance-capturing global hook/timer names that overwrite another actor. Remove only callbacks owned by the exact actor/epoch. Never override engine APIs globally to compensate for addon bugs.
+- Never run engine tests concurrently, interfere with a manual play session or kill an unrelated game process. Temporary addon links/mounts must be scoped, verified and restored without overwriting concurrent edits. No firewall/router changes.
+- Native NPC nodegraph navigation and DrGBase/NAV behavior are separate. L4D2 NAV-only map integration and Onslaught lifecycle/phase/budget authority need explicit acceptance; do not activate this fork in the accepted common pilot prematurely.
+- Maintain `COMPATIBILITY.md` and `tasks/README.md` with dependencies, active goal, failures, actual evidence and limitations. Upstream's `to-do.txt` is historical context, not a completed-work claim.
