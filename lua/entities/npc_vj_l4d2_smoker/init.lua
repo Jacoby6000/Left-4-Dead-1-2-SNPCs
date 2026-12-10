@@ -273,14 +273,18 @@ function ENT:SmokerIncapacitate(ent)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:DismountSmoker()
+	local victimState = self.SmokerVictimState
+	self.SmokerVictimState = nil
 	if IsValid(self.pIncapacitatedEnemy) && self.pIncapacitatedEnemy:Health() > 0 then
 		util.ParticleTracerEx("smoker_tongue_new_fall", self:GetPos(), self.pIncapacitatedEnemy:GetPos(), false, self:EntIndex(), 3)
 	else
 		VJ_CreateSound(self, "player/smoker/miss/smoker_reeltonguein_05.mp3", 75, self:VJ_DecideSoundPitch(100,95))
 	end
-	net.Start("Smoker_DestroyTongue")
-		net.WriteString(tostring(self:EntIndex()))
-	net.Broadcast()
+	if victimState then
+		net.Start("Smoker_DestroyTongue")
+			net.WriteString(victimState.tongueID)
+		net.Broadcast()
+	end
 	self.HasRangeAttack = true
 	if string.find(self:GetClass(), "l4d_") then
 		self:SetBodygroup(1, 0)
@@ -319,13 +323,12 @@ function ENT:DismountSmoker()
 		end
 	end
 	enemy:SetMoveType(self.EnemyMoveType)
-	enemy:SetRenderMode(0)
-	enemy:SetColor(Color(255, 255, 255, 255))
-	if enemy:GetNoDraw() == true then
-		enemy:SetNoDraw(false)
-	end
-	if enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION) then
-		enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION)
+	if victimState and victimState.enemy == enemy then
+		enemy:SetGravity(victimState.gravity)
+		enemy:SetRenderMode(victimState.renderMode)
+		enemy:SetColor(victimState.color)
+		enemy:SetNoDraw(victimState.noDraw)
+		if not victimState.noThink then enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION) end
 	end
 	if enemy:IsNPC() && GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
 		if IsValid(enemy:GetActiveWeapon()) then

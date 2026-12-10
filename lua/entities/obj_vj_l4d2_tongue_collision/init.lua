@@ -23,10 +23,9 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomPhysicsObjectOnInitialize(phys)
 	phys:Wake()
-	phys:SetMass(0)
 	phys:EnableDrag(false)
 	phys:EnableGravity(false)
-	phyS:EnableMotion(false)
+	phys:EnableMotion(false)
 	phys:SetBuoyancyRatio(0)
 end
 

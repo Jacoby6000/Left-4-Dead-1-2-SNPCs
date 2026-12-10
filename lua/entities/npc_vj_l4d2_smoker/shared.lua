@@ -177,33 +177,37 @@ if CLIENT then
 	end)
 
 	local victims = {}
+	local function stopTongue(id)
+		local tongue = victims[id]
+		victims[id] = nil
+		if tongue and IsValid(tongue.particle) then tongue.particle:StopEmissionAndDestroyImmediately() end
+	end
+
 	net.Receive("Smoker_CreateTongue", function()
 		local id = net.ReadString()
 		local ent = net.ReadEntity()
 		local par = net.ReadEntity()
-		if !IsValid(ent) then return end
+		if not IsValid(ent) or not IsValid(par) then return end
+		stopTongue(id)
 		local prt = CreateParticleSystem(par, "smoker_tongue", 4, par:LookupAttachment("smoker_mouth"), Vector( 0, 0, 0 ))
+		if not IsValid(prt) then return end
 		prt:SetControlPoint(1,  ent:GetPos())
 		prt:StartEmission()
-		victims[id] = {prt, ent}
+		victims[id] = {particle = prt, target = ent}
 	end)
 
 	net.Receive("Smoker_DestroyTongue", function()
-		local id = net.ReadString()
-		if table.Count(victims) > 0 then
-			if table.HasValue(victims, victims[id]) then
-				victims[id][1]:StopEmissionAndDestroyImmediately()
-				table.remove(victims, id)
-			end
-		end
+		stopTongue(net.ReadString())
 	end)
 
 	function ENT:Think()
-		if table.Count(victims) > 0 then
-			for k, v in pairs(victims) do
-				if IsValid(victims[k][1]) && IsValid(victims[k][2]) then
-					victims[k][1]:SetControlPoint(1, victims[k][2]:GetBonePosition(victims[k][2]:LookupBone("ValveBiped.shoulder_1")))
-				end
+		for id, tongue in pairs(victims) do
+			if IsValid(tongue.particle) and IsValid(tongue.target) then
+				local shoulder = tongue.target:LookupBone("ValveBiped.shoulder_1")
+				local position = shoulder and tongue.target:GetBonePosition(shoulder) or tongue.target:GetPos()
+				tongue.particle:SetControlPoint(1, position)
+			else
+				stopTongue(id)
 			end
 		end
 	end

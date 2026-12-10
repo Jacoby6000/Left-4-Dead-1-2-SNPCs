@@ -12,6 +12,7 @@ ENT.TouchSoundv = 80
 ENT.DeathIdleSoundv = 90
 ENT.Decal = "vj_acidslime1"
 ENT.AlreadyPaintedDecal = false
+local nextTongueID = 0
 
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnInitialize()
@@ -30,7 +31,6 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomPhysicsObjectOnInitialize(phys)
 	phys:Wake()
-	phys:SetMass()
 	phys:EnableDrag(false)
 	phys:EnableGravity(false)
 	phys:SetBuoyancyRatio(0)
@@ -56,13 +56,24 @@ function ENT:Think()
 	end
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:PhysicsCollide(data, physobj, entity)
+function ENT:PhysicsCollide(data)
+	if self.ImpactPending then return end
+	self.ImpactPending = true
+	local hitEntity = data.HitEntity
+	-- Grabbing updates collision rules and creates physics entities.
+	timer.Simple(0, function()
+		if IsValid(self) then self:ResolveTongueImpact(hitEntity) end
+	end)
+end
+
+function ENT:ResolveTongueImpact(hitEntity)
 	local owner = self:GetOwner()
+	if not IsValid(owner) or owner.Dead or owner.IsGhosted then self:Remove() return end
 
 	if IsValid(self) then
-		if IsValid(data.HitEntity) then
-			VJ_CreateSound(data.HitEntity,VJ_PICKRANDOMTABLE({"player/smoker/voice/attack/smoker_tonguehit_01.mp3","player/smoker/voice/attack/smoker_tonguehit_02.mp3"}),95,owner:VJ_DecideSoundPitch(100,100))
-		elseif !IsValid(data.HitEntity) then
+		if IsValid(hitEntity) then
+			VJ_CreateSound(hitEntity,VJ_PICKRANDOMTABLE({"player/smoker/voice/attack/smoker_tonguehit_01.mp3","player/smoker/voice/attack/smoker_tonguehit_02.mp3"}),95,owner:VJ_DecideSoundPitch(100,100))
+		else
 			if owner.HasEnemyIncapacitated == false then
 				owner.IsTakingCover = true
 				timer.Simple(2,function()
@@ -93,15 +104,21 @@ function ENT:PhysicsCollide(data, physobj, entity)
 		end
 	end
     
-	if owner.HasEnemyIncapacitated == false then
-		if (data.HitEntity:IsPlayer() && data.HitEntity:Alive() && GetConVar("ai_ignoreplayers"):GetInt() == 0 && not table.HasValue(tbControllers, data.HitEntity)) || (data.HitEntity:IsNPC() && data.HitEntity ~= owner) then
-			if data.HitEntity:LookupBone("ValveBiped.Bip01_Pelvis") then
-				if (owner.VJ_IsBeingControlled && data.HitEntity:GetClass() ~= "obj_vj_bullseye" && owner:IsEntityAlly(data.HitEntity) == false) || owner:Disposition(data.HitEntity) == D_HT then
-					if not owner:CanIncapacitate(data.HitEntity) then return end
-					if owner.HasEnemyIncapacitated then return end
+	if not owner.HasEnemyIncapacitated and IsValid(hitEntity) then
+		if (hitEntity:IsPlayer() && hitEntity:Alive() && GetConVar("ai_ignoreplayers"):GetInt() == 0 && not table.HasValue(tbControllers, hitEntity)) || (hitEntity:IsNPC() && hitEntity ~= owner) then
+			if hitEntity:LookupBone("ValveBiped.Bip01_Pelvis") then
+				if (owner.VJ_IsBeingControlled && hitEntity:GetClass() ~= "obj_vj_bullseye" && owner:IsEntityAlly(hitEntity) == false) || owner:Disposition(hitEntity) == D_HT then
+					if not owner:CanIncapacitate(hitEntity) then self:Remove() return end
 					owner.HasEnemyIncapacitated = true
 
-					local enemy = data.HitEntity
+					local enemy = hitEntity
+					nextTongueID = nextTongueID + 1
+					local victimState = {
+						enemy = enemy, gravity = enemy:GetGravity(), color = enemy:GetColor(),
+						renderMode = enemy:GetRenderMode(), noDraw = enemy:GetNoDraw(),
+						noThink = enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION), tongueID = tostring(nextTongueID)
+					}
+					owner.SmokerVictimState = victimState
 
 					--custom vars 
 					owner.nextIncapSong = CurTime()
@@ -168,23 +185,18 @@ function ENT:PhysicsCollide(data, physobj, entity)
 						owner:Incap_Lighting(enemy, false, owner.pEnemyObj)
 						owner.Light1:SetKeyValue('lightcolor', "255 255 255 255")
 						owner.Light1:SetKeyValue('lightfov', '50')
-						timer.Simple(0, function()
-							local own = owner 
-							local ene = enemy
-							timer.Simple(1.5, function()
-								if (!IsValid(owner) || !IsValid(enemy) || enemy:Alive() == false) then return end
-								enemy:SetRenderMode(1)
-								enemy:SetColor(Color(255, 255, 255, 0))
-								enemy:SetNoDraw(true)
-								owner:SmokerIncapacitate(enemy)
-								if IsValid(owner.pEnemyTongueAttach) then
-									owner.pEnemyTongueAttach:SetNoDraw(false)
-								end
-								if IsValid(owner.pEnemyRagdoll) then
-									owner:IncapacitateEnemy(enemy, owner.pEnemyRagdoll)
-								end
-
-							end)
+						timer.Simple(1.5, function()
+							if not IsValid(owner) or owner.SmokerVictimState ~= victimState or not IsValid(enemy) or not enemy:Alive() then return end
+							enemy:SetRenderMode(1)
+							enemy:SetColor(Color(255, 255, 255, 0))
+							enemy:SetNoDraw(true)
+							owner:SmokerIncapacitate(enemy)
+							if IsValid(owner.pEnemyTongueAttach) then
+								owner.pEnemyTongueAttach:SetNoDraw(false)
+							end
+							if IsValid(owner.pEnemyRagdoll) then
+								owner:IncapacitateEnemy(enemy, owner.pEnemyRagdoll)
+							end
 						end)
 					elseif enemy:IsNPC() then
 						if GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
@@ -241,18 +253,14 @@ function ENT:PhysicsCollide(data, physobj, entity)
 					tongue:SetLightingOriginEntity(enemy)
 					mdl:DeleteOnRemove(tongue)
 
-					timer.Simple(0, function()
-						local own = owner
-						local tng = tongue
-						timer.Simple(0.1, function()
-							if !IsValid(owner) then return end
-							if !IsValid(enemy) || enemy:Health() <= 0 then return end
-							net.Start("Smoker_CreateTongue")
-								net.WriteString(tostring(owner:EntIndex()))
-								net.WriteEntity(tng)
-								net.WriteEntity(own)
-							net.Broadcast()
-						end)
+					timer.Simple(0.1, function()
+						if not IsValid(owner) or owner.SmokerVictimState ~= victimState or not IsValid(tongue) then return end
+						if not IsValid(enemy) or enemy:Health() <= 0 then return end
+						net.Start("Smoker_CreateTongue")
+							net.WriteString(victimState.tongueID)
+							net.WriteEntity(tongue)
+							net.WriteEntity(owner)
+						net.Broadcast()
 					end)
 
 					owner.pEnemyTongueAttach = tongue
