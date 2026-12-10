@@ -116,7 +116,8 @@ function ENT:ResolveTongueImpact(hitEntity)
 					local victimState = {
 						enemy = enemy, gravity = enemy:GetGravity(), color = enemy:GetColor(),
 						renderMode = enemy:GetRenderMode(), noDraw = enemy:GetNoDraw(),
-						noThink = enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION), tongueID = tostring(nextTongueID)
+						noThink = enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION), tongueID = tostring(nextTongueID),
+						moveType = enemy:GetMoveType()
 					}
 					owner.SmokerVictimState = victimState
 
@@ -124,7 +125,6 @@ function ENT:ResolveTongueImpact(hitEntity)
 					owner.nextIncapSong = CurTime()
 					owner.pIncapacitatedEnemy = enemy
 					owner.incapAngles = owner:GetAngles()
-					owner.EnemyMoveType = enemy:GetMoveType()
 					owner.vecEnemyStartPos = enemy:GetPos()
 					if enemy:IsOnGround() then
 						owner.lastEnemyGround = CurTime()
@@ -145,7 +145,7 @@ function ENT:ResolveTongueImpact(hitEntity)
 					--VJ vars
 					owner.MovementType = VJ_MOVETYPE_STATIONARY
 					if enemy.IsVJBaseSNPC == true then
-						owner.EnemyVJMoveType = enemy.MovementType
+						victimState.vjMovement = enemy.MovementType
 					end
 
 					local dragObj = ents.Create("prop_physics")
@@ -165,10 +165,8 @@ function ENT:ResolveTongueImpact(hitEntity)
 					constraint.NoCollide(enemy, dragObj, 1, 1)
 					constraint.Keepupright(dragObj, dragObj:GetAngles(), 0, 999999)
 
-					hook.Add("PhysgunPickup", "smoker_AllowDragObjPickup", function(ply, ent)
-						if ent == owner.pEnemyObj then
-							return false
-						end
+					hook.Add("PhysgunPickup", owner, function(actor, ply, ent)
+						if actor.SmokerVictimState == victimState and ent == dragObj then return false end
 					end)
 
 					owner.vecEnemyPos = dragObj:GetPos()
@@ -182,6 +180,21 @@ function ENT:ResolveTongueImpact(hitEntity)
 					owner:SpawnCamera(dragObj,15)
 
 					if enemy:IsPlayer() then
+						hook.Add("StartCommand", owner, function(actor, ply, cmd)
+							if actor.SmokerVictimState ~= victimState or ply ~= enemy then return end
+							cmd:RemoveKey(IN_ATTACK)
+							cmd:RemoveKey(IN_ATTACK2)
+							cmd:RemoveKey(IN_RELOAD)
+							cmd:RemoveKey(IN_USE)
+						end)
+						hook.Add("PlayerSwitchWeapon", owner, function(actor, ply)
+							if actor.SmokerVictimState == victimState and ply == enemy then return true end
+						end)
+						local function releaseVictim(actor, ply)
+							if actor.SmokerVictimState == victimState and ply == enemy then actor:DismountSmoker() end
+						end
+						hook.Add("PostPlayerDeath", owner, releaseVictim)
+						hook.Add("PlayerDisconnected", owner, releaseVictim)
 						owner:Incap_Lighting(enemy, false, owner.pEnemyObj)
 						owner.Light1:SetKeyValue('lightcolor', "255 255 255 255")
 						owner.Light1:SetKeyValue('lightfov', '50')
@@ -200,8 +213,11 @@ function ENT:ResolveTongueImpact(hitEntity)
 						end)
 					elseif enemy:IsNPC() then
 						if GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-							if IsValid(enemy:GetActiveWeapon()) then
-								enemy:GetActiveWeapon():SetNoDraw(true)
+							local weapon = enemy:GetActiveWeapon()
+							if IsValid(weapon) then
+								victimState.weapon = weapon
+								victimState.weaponNoDraw = weapon:GetNoDraw()
+								weapon:SetNoDraw(true)
 							end
 						else
 							enemy:DropWeapon()
@@ -275,70 +291,9 @@ function ENT:ResolveTongueImpact(hitEntity)
 					owner.pTongueController = tngCol
 
 					--enemy fail-safes
-					enemy:CallOnRemove("smoker_ClearParent", function(ent)
-						if IsValid(owner.pIncapacitatedEnemy) && owner.pIncapacitatedEnemy == ent then
+					enemy:CallOnRemove("L4DSI.SmokerVictim", function()
+						if IsValid(owner) and owner.SmokerVictimState == victimState then
 							owner:DismountSmoker()
-						end
-						if ent:IsPlayer() then
-							ent:SetParent(nil)
-						end
-					end)
-
-					hook.Add("PlayerDeath", "player_RemoveCSEnt", function(victim, inflictor, attacker)
-						if victim == owner.pIncapacitatedEnemy then
-							victim:SetParent(nil)
-							victim:SetRenderMode(0)
-							victim:SetColor(Color(255, 255, 255, 255))
-							victim:SetMoveType(owner.EnemyMoveType)
-							victim:SetObserverMode(0)
-							victim:DrawViewModel(true)
-							victim:DrawWorldModel(true)
-						end
-					end)
-
-					owner:CallOnRemove("smoker_OnRemove", function(ent)
-						if ent.IncapSong ~= nil then
-							ent.IncapSong:Stop()
-						end
-						if IsValid(ent.pEnemyObj) then
-							ent.pEnemyObj:Remove()
-						end
-						if IsValid(ent.pTongueController) then
-							ent.pTongueController:Remove()
-						end
-						local ene = ent.pIncapacitatedEnemy
-						if IsValid(ene) then
-							ene:SetMoveType(ent.EnemyMoveType)
-							if ene:IsPlayer() then
-								ene:SetObserverMode(0)
-								ene:DrawViewModel(true)
-								ene:DrawWorldModel(true)
-								if table.Count(owner.tblEnemyWeapons) > 0 then
-									for i = 1, table.Count(owner.tblEnemyWeapons) do
-										local tbl = owner.tblEnemyWeapons
-										ene:Give(tbl[i][1], true)
-										local wpn = ene:GetWeapon(tbl[i][1])
-										if tbl[i][2][1] ~= -1 then
-											wpn:SetClip1(tbl[i][2][2])
-										end
-										if tbl[i][3][1] ~= -1 then
-											wpn:SetClip2(tbl[i][3][2])
-										end
-									end
-								end
-								for a, c in ipairs(owner.tblEnemyAmmo) do
-									ene:GiveAmmo(c, game.GetAmmoName(a), true)
-								end
-							end
-							if ene:GetNoDraw() == true then
-								ene:SetNoDraw(false)
-							end
-							if ene:IsEFlagSet(EFL_NO_THINK_FUNCTION) then
-								ene:RemoveEFlags(EFL_NO_THINK_FUNCTION)
-							end
-							if IsValid(ent.pEnemyRagdoll) then
-								ent.pEnemyRagdoll:Remove()
-							end
 						end
 					end)
 				end

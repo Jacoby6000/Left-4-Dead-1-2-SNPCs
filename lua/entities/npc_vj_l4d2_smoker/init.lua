@@ -100,8 +100,6 @@ ENT.pEnemyTongueAttach = nil --the incapacitated enemy's tongue attach
 ENT.pTongueController = nil
 ENT.IncapAnimation = "Tongue_Attack_Incap_Survivor_Idle"
 ENT.vecLastPos = Vector(0, 0, 0)
-ENT.tblEnemyWeapons = {}
-ENT.tblEnemyAmmo = {}
 ENT.TongueBreakDist = 1000
 ENT.iStrangleDamage = 12
 ENT.IsEnemyStuck = false
@@ -136,22 +134,12 @@ util.AddNetworkString("Smoker_InitializeParticles")
 function ENT:CustomOnInitialize()
 	self:L4D2_InitializeHooks()
 
-	hook.Add("KeyPress", "smoker_Dismount", function(ply, key)
-		if GetConVar("vj_l4d2_dismount"):GetInt() == 1 then
-			if self.HasEnemyIncapacitated then
-				if self.VJ_TheController == ply then
-					if key == IN_JUMP then
-						self.HasEnemyIncapacitated = false
-						self:VJ_ACT_PLAYACTIVITY("Jump", true, 0, false)
-						self:SetVelocity(self:GetUp() * 200 - self:GetForward() * 400)
-						timer.Simple(2, function()
-							if !IsValid(self) then return end
-							self:DismountSmoker()
-						end)
-					end
-				end
-			end
-		end
+	hook.Add("KeyPress", self, function(actor, ply, key)
+		if actor.VJ_TheController ~= ply or key ~= IN_JUMP or not actor.SmokerVictimState then return end
+		if not GetConVar("vj_l4d2_dismount"):GetBool() then return end
+		actor:DismountSmoker()
+		actor:VJ_ACT_PLAYACTIVITY("Jump", true, 0, false)
+		actor:SetVelocity(actor:GetUp() * 200 - actor:GetForward() * 400)
 	end)
 
 	self:SetHullType(self.HullType)
@@ -259,24 +247,22 @@ function ENT:Smoker_PlayIncapSong_Choke(bOverwrite,fadeout)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:SmokerIncapacitate(ent)
-	if self.HasEnemyIncapacitated == true then
-		if self.pIncapacitatedEnemy ~= ent then return end
-		self:StripEnemyWeapons(ent)
-		if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= ent then
-			ent:SetObserverMode(OBS_MODE_CHASE)
-			ent:SpectateEntity(self.Camera)
-			ent:DrawViewModel(false)
-			ent:DrawWorldModel(false)
-			ent:SetFOV(85)
-		end
-	end
+	local state = self.SmokerVictimState
+	if not state or state.enemy ~= ent or self.VJ_IsBeingControlled or self.VJ_TheController == ent or not IsValid(self.Camera) then return end
+	state.observerMode = ent:GetObserverMode()
+	state.observerTarget = ent:GetObserverTarget()
+	state.camera = self.Camera
+	ent:SetObserverMode(OBS_MODE_CHASE)
+	ent:SpectateEntity(state.camera)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:DismountSmoker()
 	local victimState = self.SmokerVictimState
+	local enemy = self.pIncapacitatedEnemy
 	self.SmokerVictimState = nil
-	if IsValid(self.pIncapacitatedEnemy) && self.pIncapacitatedEnemy:Health() > 0 then
-		util.ParticleTracerEx("smoker_tongue_new_fall", self:GetPos(), self.pIncapacitatedEnemy:GetPos(), false, self:EntIndex(), 3)
+	self.pIncapacitatedEnemy = nil
+	if IsValid(enemy) && enemy:Health() > 0 then
+		util.ParticleTracerEx("smoker_tongue_new_fall", self:GetPos(), enemy:GetPos(), false, self:EntIndex(), 3)
 	else
 		VJ_CreateSound(self, "player/smoker/miss/smoker_reeltonguein_05.mp3", 75, self:VJ_DecideSoundPitch(100,95))
 	end
@@ -284,6 +270,11 @@ function ENT:DismountSmoker()
 		net.Start("Smoker_DestroyTongue")
 			net.WriteString(victimState.tongueID)
 		net.Broadcast()
+		hook.Remove("PhysgunPickup", self)
+		hook.Remove("StartCommand", self)
+		hook.Remove("PlayerSwitchWeapon", self)
+		hook.Remove("PostPlayerDeath", self)
+		hook.Remove("PlayerDisconnected", self)
 	end
 	self.HasRangeAttack = true
 	if string.find(self:GetClass(), "l4d_") then
@@ -305,6 +296,26 @@ function ENT:DismountSmoker()
 		self.AnimTbl_IdleStand = {ACT_IDLE}
 	end
 	self.IsEnemyStuck = false
+	self.MovementType = VJ_MOVETYPE_GROUND
+	if victimState and IsValid(enemy) and victimState.enemy == enemy then
+		enemy:RemoveCallOnRemove("L4DSI.SmokerVictim")
+		if victimState.vjMovement ~= nil then enemy.MovementType = victimState.vjMovement end
+		if enemy:GetMoveType() == MOVETYPE_FLY or enemy:GetMoveType() == MOVETYPE_CUSTOM then enemy:SetMoveType(victimState.moveType) end
+		enemy:SetGravity(victimState.gravity)
+		enemy:SetRenderMode(victimState.renderMode)
+		enemy:SetColor(victimState.color)
+		enemy:SetNoDraw(victimState.noDraw)
+		if not victimState.noThink then enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION) end
+		if enemy:IsPlayer() then
+			self:Incap_Lighting(enemy, true)
+			if victimState.camera and enemy:GetObserverTarget() == victimState.camera then
+				enemy:SpectateEntity(IsValid(victimState.observerTarget) and victimState.observerTarget or NULL)
+				enemy:SetObserverMode(victimState.observerMode)
+			end
+		elseif IsValid(victimState.weapon) and victimState.weapon:GetOwner() == enemy then
+			victimState.weapon:SetNoDraw(victimState.weaponNoDraw)
+		end
+	end
 	if IsValid(self.pEnemyObj) then
 		self.pEnemyObj:Remove()
 		self.pEnemyObj = nil
@@ -313,66 +324,13 @@ function ENT:DismountSmoker()
 		self.pTongueController:Remove()
 		self.pTongueController = nil
 	end
-	self.MovementType = VJ_MOVETYPE_GROUND
-	self:SetParent(nil)
-	if !IsValid(self.pIncapacitatedEnemy) then return end
-	local enemy = self.pIncapacitatedEnemy
-	if enemy.IsVJBaseSNPC == true then
-		if self.EnemyVJMoveType ~= nil then
-			enemy.MovementType = self.EnemyVJMoveType
-		end
-	end
-	enemy:SetMoveType(self.EnemyMoveType)
-	if victimState and victimState.enemy == enemy then
-		enemy:SetGravity(victimState.gravity)
-		enemy:SetRenderMode(victimState.renderMode)
-		enemy:SetColor(victimState.color)
-		enemy:SetNoDraw(victimState.noDraw)
-		if not victimState.noThink then enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION) end
-	end
-	if enemy:IsNPC() && GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-		if IsValid(enemy:GetActiveWeapon()) then
-			enemy:GetActiveWeapon():SetNoDraw(false)
-		end
-	end
-	if enemy:IsPlayer() then
-		self:Incap_Lighting(enemy, true)
-		enemy:SetParent(nil)
-		--if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
-			enemy:SetObserverMode(0)
-			enemy:DrawViewModel(true)
-			enemy:DrawWorldModel(true)
-		--end
-		if table.Count(self.tblEnemyWeapons) > 0 then
-			for i = 1, table.Count(self.tblEnemyWeapons) do
-				local tbl = self.tblEnemyWeapons
-				enemy.VJ_CanBePickedUpWithOutUse = true
-				enemy.VJ_CanBePickedUpWithOutUse_Class = tbl[i][1]
-				enemy:Give(tbl[i][1], true)
-				local wpn = enemy:GetWeapon(tbl[i][1])
-				if tbl[i][2][1] ~= -1 then
-					wpn:SetClip1(tbl[i][2][2])
-				end
-				if tbl[i][3][1] ~= -1 then
-					wpn:SetClip2(tbl[i][3][2])
-				end
-			end
-			if enemy:HasWeapon(self.EnemyActiveWeapon) then
-				enemy:SetActiveWeapon(enemy:GetWeapon(self.EnemyActiveWeapon))
-			end
-		end
-		for a, c in ipairs(self.tblEnemyAmmo) do
-			enemy:GiveAmmo(c, game.GetAmmoName(a), true)
-		end
-	end
-	net.Start("infected_RemoveCSEnt")
-		net.WriteString(tostring(self:EntIndex()))
-	net.Broadcast()
-	if IsValid(self.pEnemyRagdoll) then
-		self.pEnemyRagdoll:Remove()
-		self.pEnemyRagdoll = nil
-	end
-	self.pIncapacitatedEnemy = nil
+	SafeRemoveEntity(self.Camera)
+	self.Camera = nil
+	SafeRemoveEntity(self.pEnemyRagdoll)
+	self.pEnemyRagdoll = nil
+	self.pEnemyTongueAttach = nil
+	SafeRemoveEntity(self.Light1)
+	self.Light1 = nil
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnRangeAttack_BeforeStartTimer(seed) 
@@ -858,8 +816,6 @@ function ENT:CustomOnThink()
 					end
 					if ene:IsPlayer() then
 						self:Incap_Lighting(ene, false)
-						ene:SpectateEntity(self.Camera)
-						ene:SetFOV(80)
 					end
 				end
 				if self.IsEnemyStuck then
@@ -958,6 +914,7 @@ function ENT:CustomOnTakeDamage_AfterDamage(dmginfo,hitgroup)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnPriorToKilled(dmginfo,hitgroup)
+	if self.SmokerVictimState then self:DismountSmoker() end
 	self:StopParticles()
 	self:SetBodygroup(2,1)
 	self:SetBodygroup(1,1)
@@ -985,6 +942,7 @@ function ENT:CustomOnDeath_AfterCorpseSpawned(dmginfo, hitgroup, corpseEnt)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnRemove()
+	hook.Remove("KeyPress", self)
 	self:DismountSmoker()
 end
 /*-----------------------------------------------

@@ -1,16 +1,20 @@
-return function(ply, check, report, done)
+local function run(ply, check, results, label, done)
 	local origin = ply:GetPos()
 	local moveType, renderMode = ply:GetMoveType(), ply:GetRenderMode()
 	local originalGravity, noDraw = ply:GetGravity(), ply:GetNoDraw()
 	local originalColor = ply:GetColor()
 	local gravity, color = 0.65, Color(126, 182, 218)
+	local weapon = ply:GetWeapon("weapon_pistol")
+	local observerMode, observerTarget = ply:GetObserverMode(), ply:GetObserverTarget()
+	local fov = ply:GetFOV()
+	local hold = label ~= "early release"
+	local clip = IsValid(weapon) and weapon:Clip1()
+	local reserve = IsValid(weapon) and ply:GetAmmoCount(weapon:GetPrimaryAmmoType())
 	ply:SetGravity(gravity)
 	ply:SetColor(color)
-	local actor, shot, drag
-	local results = {}
-	report.smoker = results
+	local actor, shot, drag, camera
 
-	check("Smoker launches an owned tongue through VJ range execution", function()
+	check("Smoker launches an owned tongue through VJ range execution: " .. label, function()
 		assert(ply:LookupBone("ValveBiped.Bip01_Pelvis"), "Stock player model lacks Smoker target bone")
 		local start
 		for yaw = 0, 315, 45 do
@@ -37,28 +41,51 @@ return function(ply, check, report, done)
 		assert(isvector(shot.StartPos), "Tongue initialization did not complete")
 	end)
 
-	timer.Simple(0.8, function()
+	timer.Simple(hold and 2 or 0.8, function()
 		local pinned = IsValid(actor) and actor.pIncapacitatedEnemy == ply
-		check("Smoker tongue collision grabs the real player", function()
+		check("Smoker tongue collision grabs the real player: " .. label, function()
 			assert(pinned and actor.HasEnemyIncapacitated, "No grab from the live tongue collision")
 			drag = actor.pEnemyObj
+			camera = actor.Camera
 			assert(IsValid(drag), "No drag anchor following tongue impact")
 		end)
 		if pinned then
-			check("Smoker can release before the delayed restraint", function() actor:DismountSmoker() end)
+			if hold then
+				check("Smoker sustained restraint keeps the original pistol entity: " .. label, function()
+					assert(ply:GetNoDraw(), "Delayed restraint did not activate")
+					assert(IsValid(weapon) and ply:GetWeapon("weapon_pistol") == weapon, "Sustained restraint replaced or removed the original pistol")
+				end)
+			end
+			check("Smoker releases its grab: " .. label, function()
+				if label == "actor removal" then actor:Remove() else actor:DismountSmoker() end
+			end)
 		end
-		timer.Simple(2, function()
-			check("Smoker release survives its delayed restraint callback", function()
-				assert(pinned and actor.pIncapacitatedEnemy ~= ply and not IsValid(drag), "Grab or drag anchor survived release")
+		timer.Simple(hold and 0.25 or 2, function()
+			check("Smoker restores the victim: " .. label, function()
+				assert(pinned and (not IsValid(actor) or actor.pIncapacitatedEnemy ~= ply) and not IsValid(drag), "Grab or drag anchor survived release")
+				assert(not IsValid(camera), "Pin camera survived release")
 				assert(ply:GetMoveType() == moveType and math.abs(ply:GetGravity() - gravity) < 0.001, "Player movement or gravity changed")
 				assert(ply:GetNoDraw() == noDraw and ply:GetColor() == color and ply:GetRenderMode() == renderMode, "Delayed restraint changed released player rendering")
+				assert(ply:GetObserverMode() == observerMode and ply:GetObserverTarget() == observerTarget and ply:GetFOV() == fov, "Observer state or FOV changed")
+				assert(IsValid(weapon) and ply:GetWeapon("weapon_pistol") == weapon, "Pin replaced the survivor's weapon")
+				assert(weapon:Clip1() == clip and ply:GetAmmoCount(weapon:GetPrimaryAmmoType()) == reserve, "Pin altered pistol ammo")
 			end)
+			results[label] = {pinned = pinned, retainedPistol = IsValid(weapon) and ply:GetWeapon("weapon_pistol") == weapon}
 			SafeRemoveEntity(shot)
 			SafeRemoveEntity(actor)
 			ply:SetPos(origin)
 			ply:SetGravity(originalGravity)
 			ply:SetColor(originalColor)
-			done()
+			timer.Simple(0.25, done)
+		end)
+	end)
+end
+
+return function(ply, check, report, done)
+	report.smoker = {}
+	run(ply, check, report.smoker, "early release", function()
+		run(ply, check, report.smoker, "sustained dismount", function()
+			run(ply, check, report.smoker, "actor removal", done)
 		end)
 	end)
 end

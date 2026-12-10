@@ -6,7 +6,7 @@
 
 1. **Accepted initial construction baseline.** Exact VJ Base 3.2.0 package/tree pinned and isolated runner added. The first run's 22 assertions passed but log gate rejected a missing L4D1 Hunter client file. That entrypoint is repaired; expanded real server/client rerun passes **26/26**, and two static entrypoint regressions pass. This is not ability/AI acceptance.
 2. **In progress — focused VJ/engine/ability repairs.** The **46/46** stock-map fixture covers Spitter ranged impact, player acid damage, death acid, and cleanup, plus Hunter pin, dismount, removal and per-actor callbacks. Do not rename working legacy APIs merely because VJ retains them as compatibility hooks.
-3. **In progress — per-actor abilities and exact release lifecycle.** The **5/5** Smoker probe verifies launch, physical grab and early release. Finish sustained Smoker restraints, Hunter death/disconnect and client presentation, then Charger and Jockey. Boomer, Tank and Witch abilities are still queued. Victim inventory and render/movement state must survive cancellation, rescue, death/removal and disconnect.
+3. **In progress — per-actor abilities and exact release lifecycle.** The **15/15** Smoker probe verifies launch, physical grab, early/sustained release and actor removal while pinned. Continue Charger and Jockey; Hunter and Smoker still need rescue, death/disconnect and client presentation. Boomer, Tank and Witch abilities are still queued.
 4. **Queued — simultaneous-instance and two-real-client acceptance.** Effects/HUD, callbacks, navigation and cleanup; report actual scope.
 5. **Queued — Onslaught/NAV-only map integration.** Keep the separate common pilot's phase, spawn/budget, ownership and reward authority intact; do not advertise specials before this gate passes.
 
