@@ -288,70 +288,120 @@ function ENT:HunterIncapacitate(ent)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:DismountHunter()
+	local pin = self.HunterPin
+	self.HunterPin = nil
+	self.pIncapacitatedEnemy = nil
 	self.HasEnemyIncapacitated = false
 	self:SetParent(nil)
-	if self.VJ_IsBeingControlled then
-		self.AnimTbl_IdleStand = {ACT_IDLE}
-	end
+	if self.VJ_IsBeingControlled then self.AnimTbl_IdleStand = {ACT_IDLE} end
 	if self.IncapSong then
 		self.IncapSong:Stop()
 		self.IncapSong = nil
 	end
-	if !IsValid(self.pIncapacitatedEnemy) then return end
-	local enemy = self.pIncapacitatedEnemy
-	hook.Add("ShouldCollide", "hunter_EnableCollisions", function(ent1, ent2)
-		if (ent1 == self and ent2 == enemy) then return true end
+	if pin then
+		local enemy = pin.enemy
+		hook.Remove("ShouldCollide", self)
+		hook.Remove("StartCommand", self)
+		hook.Remove("PlayerSwitchWeapon", self)
+		hook.Remove("PostPlayerDeath", self)
+		hook.Remove("PlayerDisconnected", self)
+		self:SetCustomCollisionCheck(pin.hunterCollision)
+		self:CollisionRulesChanged()
+		if IsValid(enemy) then
+			enemy:RemoveCallOnRemove("L4DSI.HunterVictim")
+			enemy:SetCustomCollisionCheck(pin.enemyCollision)
+			enemy:CollisionRulesChanged()
+			enemy:SetNoDraw(pin.noDraw)
+			if not pin.noThink then enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION) end
+			if enemy:IsPlayer() then
+				self:Incap_Lighting(enemy, true)
+				if enemy:GetObserverTarget() == self.Camera then
+					enemy:SpectateEntity(IsValid(pin.observerTarget) and pin.observerTarget or NULL)
+					enemy:SetObserverMode(pin.observerMode)
+				end
+				if enemy:GetMoveType() == MOVETYPE_CUSTOM then enemy:SetMoveType(pin.moveType) end
+				if enemy:GetParent() == self then
+					enemy:SetParent(IsValid(pin.parent) and pin.parent or nil)
+				end
+			elseif IsValid(pin.weapon) and pin.weapon:GetOwner() == enemy then
+				pin.weapon:SetNoDraw(pin.weaponNoDraw)
+			end
+		end
+	end
+	SafeRemoveEntity(self.pEnemyRagdoll)
+	self.pEnemyRagdoll = nil
+	SafeRemoveEntity(self.Camera)
+	self.Camera = nil
+end
+
+function ENT:BeginHunterPin(enemy)
+	local pin = {
+		enemy = enemy,
+		noDraw = enemy:GetNoDraw(),
+		noThink = enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION),
+		hunterCollision = self:GetCustomCollisionCheck(),
+		enemyCollision = enemy:GetCustomCollisionCheck()
+	}
+	self.HunterPin = pin
+	self.pIncapacitatedEnemy = enemy
+	self.HasEnemyIncapacitated = true
+	self:SetCustomCollisionCheck(true)
+	enemy:SetCustomCollisionCheck(true)
+	hook.Add("ShouldCollide", self, function(actor, first, second)
+		if actor.HunterPin ~= pin then return end
+		if (first == actor and second == enemy) or (second == actor and first == enemy) then return false end
 	end)
-	if enemy:IsNPC() && GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-		if IsValid(enemy:GetActiveWeapon()) then
-			enemy:GetActiveWeapon():SetNoDraw(false)
-		end
-	end
-	enemy:SetRenderMode(0)
-	enemy:SetColor(Color(255, 255, 255, 255))
-	if enemy:GetNoDraw() == true then
-		enemy:SetNoDraw(false)
-	end
-	if enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION) then
-		enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION)
-	end
-	if enemy:IsPlayer() then
-		self:Incap_Lighting(enemy, true)
-		enemy:SetMoveType(self.EnemyMoveType)
-		enemy:SetParent(nil)
-		enemy:SetPos(self:GetPos())
-		if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
-			enemy:SetObserverMode(0)
-			enemy:DrawViewModel(true)
-			enemy:DrawWorldModel(true)
-		end
-		if table.Count(self.tblEnemyWeapons) > 0 then
-			for i = 1, table.Count(self.tblEnemyWeapons) do
-				local tbl = self.tblEnemyWeapons
-				enemy.VJ_CanBePickedUpWithOutUse = true
-				enemy.VJ_CanBePickedUpWithOutUse_Class = tbl[i][1]
-				enemy:Give(tbl[i][1], true)
-				local wpn = enemy:GetWeapon(tbl[i][1])
-				if tbl[i][2][1] ~= -1 then
-					wpn:SetClip1(tbl[i][2][2])
-				end
-				if tbl[i][3][1] ~= -1 then
-					wpn:SetClip2(tbl[i][3][2])
-				end
-			end
-			if enemy:HasWeapon(self.EnemyActiveWeapon) then
-				enemy:SetActiveWeapon(enemy:GetWeapon(self.EnemyActiveWeapon))
+	self:CollisionRulesChanged()
+	enemy:CollisionRulesChanged()
+	enemy:SetNoDraw(true)
+	enemy:CallOnRemove("L4DSI.HunterVictim", function()
+		if IsValid(self) and self.HunterPin == pin then self:DismountHunter() end
+	end)
+	if enemy:IsNPC() then
+		self:SetParent(enemy)
+		local weapon = enemy:GetActiveWeapon()
+		if IsValid(weapon) then
+			if not GetConVar("vj_l4d2_npcs_dropweapons"):GetBool() then
+				pin.weapon = weapon
+				pin.weaponNoDraw = weapon:GetNoDraw()
+				weapon:SetNoDraw(true)
+			else
+				enemy:DropWeapon()
 			end
 		end
-		for a, c in ipairs(self.tblEnemyAmmo) do
-			enemy:GiveAmmo(c, game.GetAmmoName(a), true)
-		end
+		return
 	end
-	if IsValid(self.pEnemyRagdoll) then
-		self.pEnemyRagdoll:Remove()
-		self.pEnemyRagdoll = nil
+
+	pin.moveType = enemy:GetMoveType()
+	pin.parent = enemy:GetParent()
+	pin.observerMode = enemy:GetObserverMode()
+	pin.observerTarget = enemy:GetObserverTarget()
+	enemy:SetMoveType(MOVETYPE_CUSTOM)
+	self:Incap_Lighting(enemy, false)
+	enemy:SetParent(self)
+	enemy:SetLocalPos(vector_origin)
+	if not self.VJ_IsBeingControlled and self.VJ_TheController ~= enemy then
+		self:SpawnCamera(enemy, 15)
+		enemy:SetObserverMode(OBS_MODE_CHASE)
+		enemy:SpectateEntity(self.Camera)
 	end
-	self.pIncapacitatedEnemy = nil
+
+	-- Keep the survivor's actual weapons, clips, reserve ammo and viewmodels.
+	hook.Add("StartCommand", self, function(actor, ply, cmd)
+		if actor.HunterPin ~= pin or ply ~= enemy then return end
+		cmd:RemoveKey(IN_ATTACK)
+		cmd:RemoveKey(IN_ATTACK2)
+		cmd:RemoveKey(IN_RELOAD)
+		cmd:RemoveKey(IN_USE)
+	end)
+	hook.Add("PlayerSwitchWeapon", self, function(actor, ply)
+		if actor.HunterPin == pin and ply == enemy then return true end
+	end)
+	local function releaseVictim(actor, ply)
+		if actor.HunterPin == pin and ply == enemy then actor:DismountHunter() end
+	end
+	hook.Add("PostPlayerDeath", self, releaseVictim)
+	hook.Add("PlayerDisconnected", self, releaseVictim)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnLeapAttack_BeforeStartTimer() 
@@ -476,49 +526,13 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 								if enemy:LookupBone("ValveBiped.Bip01_Pelvis") || enemy:IsPlayer() then
 									local dist = self:GetPos():Distance(enemy:GetPos())
 									if dist <= self.IncapacitationRange then
-										self.HasEnemyIncapacitated = true
 										timer.Stop("Hunter"..tostring(id).."_HasEnemyInRange") --kill the timer
-												
-										self:SpawnCamera(enemy,15)
-												
 										VJ_CreateSound(v,"player/hunter/hit/tackled_1.mp3",75,self:VJ_DecideSoundPitch(100,100))
 										self:SetLocalVelocity(self:GetForward() * 0) --stop the hunter from lunging forward
-										self.pIncapacitatedEnemy = enemy
 										enemy:SetLocalVelocity(self:GetForward() * 0)
-										if enemy:IsNPC() then
-											self:SetParent(enemy)						   
-											if GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-												if IsValid(enemy:GetActiveWeapon()) then
-													enemy:GetActiveWeapon():SetNoDraw(true)
-												end
-											else
-												enemy:DropWeapon()
-											end
-										elseif enemy:IsPlayer() then
-											self.EnemyMoveType = enemy:GetMoveType()
-											enemy:SetMoveType(MOVETYPE_CUSTOM)
-											self:Incap_Lighting(enemy, false)
-											enemy:SetParent(self)										 
-											enemy:SetLocalPos(Vector(0, 0, 0))
-											self:StripEnemyWeapons(enemy)
-											if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
-												enemy:SetObserverMode(OBS_MODE_CHASE)
-												enemy:SpectateEntity(self.Camera)
-												enemy:DrawViewModel(false)
-												enemy:DrawWorldModel(false)
-												enemy:SetFOV(75)
-											end
-										end
+										self:BeginHunterPin(enemy)
 										self.nextShredSound = CurTime()
-										self:SetCustomCollisionCheck(true)
-										enemy:SetCustomCollisionCheck(true)
-										hook.Add("ShouldCollide", "hunter_EnableCollisions", function(ent1, ent2)
-											if (ent1 == self and ent2 == enemy) then return false end
-										end)
 										local ang = self:GetAngles()
-										enemy:SetRenderMode(1)
-										enemy:SetColor(Color(255, 255, 255, 0))
-										enemy:SetNoDraw(true)
 										local tr = util.TraceLine({start = self:GetPos() + self:GetUp() * self:OBBMins():Distance(self:OBBMaxs()), endpos = self:GetPos() - self:GetUp() * self:OBBMaxs():Distance(self:OBBMins()), filter = {self, enemy}})
 										if IsValid(self.pEnemyRagdoll) then
 											self.pEnemyRagdoll:Remove()
@@ -556,23 +570,7 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 										self.pEnemyRagdoll = mdl
 
 										self:PlayIncapTagSound("vj_l4d2/music/tags/exenterationhit.mp3")
-										
-										enemy:CallOnRemove("hunter_ClearParent", function(ent)
-											if IsValid(self.pIncapacitatedEnemy) && self.pIncapacitatedEnemy == ent then
-												self:DismountHunter()
-											end
-											if ent:IsPlayer() then
-												ent:SetParent(nil)
-											end
-										end)		  
-										hook.Add("PlayerDeath", "player_RemoveCSEnt", function( victim, inflictor, attacker )
-											if victim == self.pIncapacitatedEnemy then
-												victim:SetParent(nil)
-												victim:SetObserverMode(0)
-												victim:DrawViewModel(true)
-												victim:DrawWorldModel(true)
-											end
-										end)
+										return
 									end
 								end
 							end
@@ -801,7 +799,6 @@ function ENT:CustomOnThink()
 			end
 			if dist > self.IncapacitationRange then
 				self:DismountHunter()
-				enemy:SetParent(nil)
 			end
 			if enemy:GetNoDraw() == true then 
 				enemy:SetNoDraw(true)
@@ -892,6 +889,7 @@ function ENT:CustomOnDoKilledEnemy(ent, attacker, inflictor)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnPriorToKilled(dmginfo,hitgroup)
+	self:DismountHunter()
 	self:VJ_ACT_PLAYACTIVITY("ACT_DIERAGDOLL",true,1.74,false)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------

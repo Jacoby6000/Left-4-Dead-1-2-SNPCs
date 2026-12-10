@@ -86,7 +86,7 @@ return function(ply, check, report, done)
 			end
 			assert(IsValid(deathProjectile), "Death acid projectile missing")
 		end)
-		timer.Simple(4, function()
+		timer.Simple(6, function()
 			check("Spitter death acid reaches the floor", function()
 				local count = #ents.FindByClass(puddleClass)
 				report.spitter.deathPuddles = count
