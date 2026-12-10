@@ -57,11 +57,13 @@ end
 return function(scenario, fixture)
 	report.scenario = scenario
 	hook.Add("InitPostEntity", "L4DSICompatBaseline", function()
+		if scenario == "pursuit-v1" then RunConsoleCommand("ai_ignoreplayers", "0") end
 		timer.Simple(8, function()
 			local ply = player.GetAll()[1]
 			check("pinned VJ Base and real player available", function()
 				assert(VJ and IsValid(ply), "VJ Base/player unavailable")
-				assert(GetConVar("ai_disabled"):GetBool() == (scenario ~= "navigation-v1"), "Unexpected ordinary AI scheduling state")
+				local usesAI = scenario == "navigation-v1" or scenario == "pursuit-v1"
+				assert(GetConVar("ai_disabled"):GetBool() ~= usesAI, "Unexpected ordinary AI scheduling state")
 			end)
 			if not IsValid(ply) then finish() return end
 			ply:SetMaxHealth(10000) ply:SetHealth(10000)

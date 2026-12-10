@@ -7,7 +7,7 @@ if not game.SinglePlayer() then return end
 local fixtures = {
 	["baseline-v1"] = false, ["smoker-v1"] = "smoker", ["charger-v1"] = "charger",
 	["jockey-v1"] = "jockey", ["effects-v1"] = "effects", ["navigation-v1"] = "navigation",
-	["spitter-v1"] = "spitter"
+	["spitter-v1"] = "spitter", ["pursuit-v1"] = "navigation"
 }
 local fixture = fixtures[value]
 if fixture == nil then return end

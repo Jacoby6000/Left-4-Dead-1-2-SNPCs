@@ -1,7 +1,8 @@
 param(
     [string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod',
     [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000,
-    [ValidateSet('baseline-v1','smoker-v1','charger-v1','jockey-v1','effects-v1','navigation-v1','spitter-v1')][string]$Scenario='baseline-v1'
+    [ValidateSet('baseline-v1','smoker-v1','charger-v1','jockey-v1','effects-v1','navigation-v1','spitter-v1','pursuit-v1')][string]$Scenario='baseline-v1',
+    [ValidateSet('c5m2_park','c1m4_atrium','c2m5_concert')][string]$NavigationMap='c5m2_park'
 )
 $ErrorActionPreference='Stop'
 if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Run the GMod fixture in the interactive Windows desktop session.' }
@@ -26,11 +27,12 @@ $map='gm_construct'
 $aiArguments='+ai_disabled 1'
 $originalMount=$null
 $temporaryMount=$null
-if ($Scenario -eq 'navigation-v1') {
-    $map='c5m2_park'
-    $aiArguments='+ai_disabled 0 +ai_ignoreplayers 1'
+if ($Scenario -in @('navigation-v1','pursuit-v1')) {
+    $map=$NavigationMap
+    $ignorePlayers=if ($Scenario -eq 'navigation-v1') { 1 } else { 0 }
+    $aiArguments="+ai_disabled 0 +ai_ignoreplayers $ignorePlayers"
     $installedMap=Join-Path (Split-Path $GameDirectory -Parent) "Left 4 Dead 2\left4dead2\maps\$map.bsp"
-    if (!(Test-Path -LiteralPath $installedMap)) { throw 'The Park probe requires the installed L4D2 map.' }
+    if (!(Test-Path -LiteralPath $installedMap)) { throw "The navigation probe requires the installed L4D2 map $map." }
     $mount=Join-Path $GameDirectory 'garrysmod\cfg\mountdepots.txt'
     $originalMount=[IO.File]::ReadAllBytes($mount)
     $mountText=[Text.Encoding]::UTF8.GetString($originalMount)
