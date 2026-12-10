@@ -1,3 +1,10 @@
+function Test-CompatDependencyPackage {
+    param([string]$Path, $Lock)
+    $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    return $item -and !$item.PSIsContainer -and $item.Length -eq $Lock.size -and
+        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $Lock.sha256
+}
+
 function Get-CompatDependencyTreeHash {
     param([Parameter(Mandatory=$true)][string]$Directory)
     $root = (Resolve-Path -LiteralPath $Directory).Path.TrimEnd('\')

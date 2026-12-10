@@ -1,5 +1,6 @@
 param([string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod', [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000)
 $ErrorActionPreference='Stop'
+if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Run the GMod fixture in the interactive Windows desktop session.' }
 if (Get-Process gmod,hl2,srcds -ErrorAction SilentlyContinue) { throw 'Close the running game before testing.' }
 $root=Split-Path $PSScriptRoot -Parent
 $data=Join-Path $GameDirectory 'garrysmod\data'
@@ -10,7 +11,7 @@ foreach ($name in @('l4d_si_compat_runtime_request.txt','ose_smoke_request.txt',
 $lock=Get-Content -Raw (Join-Path $root 'dependency-lock.json') | ConvertFrom-Json
 $dependency=Join-Path $root $lock.directory
 $package=Join-Path $root "external\packages\$($lock.sha256).gma"
-if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.sha256 -or (Get-Item $package).Length -ne $lock.size) { throw 'Pinned dependency package differs.' }
+if (!(Test-CompatDependencyPackage $package $lock)) { throw 'Pinned dependency package differs. Run scripts/prepare-dependency.ps1 with the pinned archive.' }
 if ((Get-CompatDependencyTreeHash $dependency) -cne $lock.tree_sha256) { throw 'Prepared VJ Base differs from the audited tree.' }
 $links=@(@{Path=(Join-Path $GameDirectory 'garrysmod\addons\l4d_specials_compat');Target=$root},@{Path=(Join-Path $GameDirectory 'garrysmod\addons\vjbase_compat_pinned');Target=$dependency})
 foreach ($link in $links) { if (Test-Path $link.Path) { throw "Existing addon link requires review: $($link.Path)" } }
