@@ -16,14 +16,22 @@ ENT.Owner = nil
 ENT.SoundTbl_Idle = {"player/spitter/swarm/spitter_acid_fadeout.mp3","player/spitter/swarm/spitter_acid_fadeout2.mp3"}
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnInitialize()
+	-- Puddles are spawned by the spread timer and stay at their sampled floor.
+	self:SetTrigger(false)
+	self:SetMoveType(MOVETYPE_NONE)
+	self:SetSolid(SOLID_NONE)
+	self:PhysicsDestroy()
 	self:SetNoDraw(true)
-	self:DropToFloor()
+	local origin = self:GetPos()
+	local floor = util.TraceLine({
+		start = origin + Vector(0, 0, 4),
+		endpos = origin - Vector(0, 0, 256),
+		mask = MASK_SOLID_BRUSHONLY
+	})
+	if floor.Hit and not floor.StartSolid then self:SetPos(floor.HitPos) end
 	self:DrawShadow(false)
 	ParticleEffectAttach("spitter_areaofdenial", PATTACH_ABSORIGIN_FOLLOW, self, 0)
 	SafeRemoveEntityDelayed(self, 7)
-end
----------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:CustomOnPhysicsCollide(data,phys)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnThink()

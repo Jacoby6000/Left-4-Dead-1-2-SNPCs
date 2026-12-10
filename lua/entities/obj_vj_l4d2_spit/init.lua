@@ -133,7 +133,6 @@ function ENT:DeathEffects(data,phys)
 				end
 				acid:SetOwner(self:GetOwner())
 				acid:Spawn()
-				acid:DropToFloor()
 			end
 		end)
 	end 
