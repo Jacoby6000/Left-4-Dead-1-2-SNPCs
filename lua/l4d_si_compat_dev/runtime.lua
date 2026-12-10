@@ -3,6 +3,7 @@ util.AddNetworkString("l4d_si_compat.runtime")
 util.AddNetworkString("l4d_si_compat.runtime_result")
 local report = {complete = false, map = game.GetMap(), version = VERSIONSTR, tests = {}, actors = {}, client = nil}
 local finished = false
+local testSpitter = include("l4d_si_compat_dev/spitter.lua")
 local function check(name, callback)
 	local ok, err = xpcall(callback, debug.traceback)
 	report.tests[#report.tests + 1] = {name = name, passed = ok, error = not ok and tostring(err) or nil}
@@ -26,7 +27,7 @@ local function actor(index, ply)
 		net.Start("l4d_si_compat.runtime") net.Send(ply)
 		timer.Simple(1, function()
 			check("client realm and dependency initialized", function() assert(report.client and report.client.vj and report.client.player and report.client.hunter and report.client.hunter_variant, "Client baseline/variant entrypoint missing") end)
-			finish()
+			testSpitter(ply, check, report, finish)
 		end)
 		return
 	end

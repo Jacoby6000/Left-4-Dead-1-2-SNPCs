@@ -65,8 +65,19 @@ function ENT:CustomPhysicsObjectOnInitialize(phys)
 	end
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:PhysicsCollide(data,physobj,entity)
-	ParticleEffect("spitter_projectile_explode",data.HitPos,Angle(0,0,0),nil)
+function ENT:PhysicsCollide(data)
+	if self.ImpactPending then return end
+	self.ImpactPending = true
+	local hitPos = data.HitPos
+	local hitEntity = data.HitEntity
+	-- Defer the move type change and damage out of the physics callback.
+	timer.Simple(0, function()
+		if IsValid(self) then self:ResolveImpact(hitPos, hitEntity) end
+	end)
+end
+
+function ENT:ResolveImpact(hitPos, ent)
+	ParticleEffect("spitter_projectile_explode",hitPos,Angle(0,0,0),nil)
 
 	-- Removes
 	self.Dead = true
@@ -78,10 +89,13 @@ function ENT:PhysicsCollide(data,physobj,entity)
 	self.Owner = self:GetOwner()
 
 	-- Damages
-	local ent = data.HitEntity
-	if ent:IsNPC() || ent:IsNextBot() || (ent:IsPlayer() && ent:Alive() && GetConVar("ai_ignoreplayers"):GetInt() == 0) then
-		if ent:IsNPC() && (ent:Classify() == CLASS_ZOMBIE || ent.IsVJBaseSNPC && table.HasValue(ent.VJ_NPC_Class, "CLASS_ZOMBIE")) then return end
-		ent:TakeDamage(25, self:GetOwner() or self, self:GetOwner() or self)
+	if IsValid(ent) and (ent:IsNPC() or ent:IsNextBot() or (ent:IsPlayer() and ent:Alive() and not GetConVar("ai_ignoreplayers"):GetBool())) then
+		local infected = ent:IsNPC() and (ent:Classify() == CLASS_ZOMBIE or (ent.IsVJBaseSNPC and table.HasValue(ent.VJ_NPC_Class or {}, "CLASS_ZOMBIE")))
+		if not infected then
+			local owner = self:GetOwner()
+			if not IsValid(owner) then owner = self end
+			ent:TakeDamage(25, owner, owner)
+		end
 	end
 	
 	-- Effects
@@ -123,22 +137,20 @@ function ENT:DeathEffects(data,phys)
 			end
 		end)
 	end 
-	timer.Simple(6,function()
-		if IsValid(acid) then
-			acid:Remove()
-		end
-	end)   
-	timer.Simple(7,function()
+	local fadeTime = math.max(7, self.AcidCount * 0.2)
+	timer.Simple(fadeTime,function()
 		if IsValid(self) then
 			if self.cspIdleAcidLoop && self.cspIdleAcidLoop:IsPlaying() then
 				self.cspIdleAcidLoop:FadeOut(1)
 			end
 		end
-	end)	
+	end)
+	SafeRemoveEntityDelayed(self, fadeTime + 1)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:OnRemove()
 	self.Dead = true
+	if self.cspIdleAcidLoop then self.cspIdleAcidLoop:Stop() end
 end
 /*-----------------------------------------------
 	*** Copyright (c) 2018-2021 by Hirasmous, All rights reserved. *** 

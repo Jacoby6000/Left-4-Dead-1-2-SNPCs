@@ -53,4 +53,4 @@ try {
 $report=Get-Content -Raw $result | ConvertFrom-Json
 $report.tests | Format-Table name,passed,error -Wrap
 if (!$report.complete -or @($report.tests | Where-Object { !$_.passed }).Count) { throw 'Runtime baseline assertions failed.' }
-if ($text -match '(?m)^\[(l4d_specials_compat|vjbase_compat_pinned)\]|Timer Failed!') { throw 'Unhandled addon errors occurred; inspect logs/runtime-console.log.' }
+if ($text -match '(?m)^\[(l4d_specials_compat|vjbase_compat_pinned)\]|Timer Failed!|Changing collision rules within a callback') { throw 'Unhandled addon errors or unsafe physics changes; inspect logs/runtime-console.log.' }
