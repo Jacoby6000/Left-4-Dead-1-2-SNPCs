@@ -1,7 +1,7 @@
 param(
     [string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod',
     [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000,
-    [ValidateSet('baseline-v1','smoker-v1','charger-v1','jockey-v1','effects-v1')][string]$Scenario='baseline-v1'
+    [ValidateSet('baseline-v1','smoker-v1','charger-v1','jockey-v1','effects-v1','navigation-v1')][string]$Scenario='baseline-v1'
 )
 $ErrorActionPreference='Stop'
 if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Run the GMod fixture in the interactive Windows desktop session.' }
@@ -22,6 +22,29 @@ foreach ($link in $links) { if (Test-Path $link.Path) { throw "Existing addon li
 Get-ChildItem (Join-Path $GameDirectory 'garrysmod\addons') | Where-Object Name -like 'ose_survival*' | ForEach-Object { throw 'A survival dependency lease is active.' }
 $logs=Join-Path $root 'logs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
+$map='gm_construct'
+$aiArguments='+ai_disabled 1'
+$originalMount=$null
+$temporaryMount=$null
+if ($Scenario -eq 'navigation-v1') {
+    $map='c5m2_park'
+    $aiArguments='+ai_disabled 0 +ai_ignoreplayers 1'
+    $installedMap=Join-Path (Split-Path $GameDirectory -Parent) "Left 4 Dead 2\left4dead2\maps\$map.bsp"
+    if (!(Test-Path -LiteralPath $installedMap)) { throw 'The Park probe requires the installed L4D2 map.' }
+    $mount=Join-Path $GameDirectory 'garrysmod\cfg\mountdepots.txt'
+    $originalMount=[IO.File]::ReadAllBytes($mount)
+    $mountText=[Text.Encoding]::UTF8.GetString($originalMount)
+    $entry='(?im)^(\s*"left4dead2"\s+)"[01]"'
+    $matchesFound=[regex]::Matches($mountText,$entry)
+    if ($matchesFound.Count -eq 1) {
+        $replacement=[regex]::Replace($mountText,$entry,'${1}"1"')
+    } elseif ($matchesFound.Count -eq 0 -and $mountText -match '\}\s*$') {
+        $replacement=[regex]::Replace($mountText,'\}\s*$',"`t`"left4dead2`"`t`"1`"`r`n}`r`n")
+    } else { throw 'Mount configuration needs review before the navigation probe.' }
+    $temporaryMount=[Text.Encoding]::UTF8.GetBytes($replacement)
+    $mountBackup=Join-Path $logs ("mountdepots-original-"+[guid]::NewGuid().ToString('N')+'.bin')
+    [IO.File]::WriteAllBytes($mountBackup,$originalMount)
+}
 $request=Join-Path $data 'l4d_si_compat_runtime_request.txt'
 $result=Join-Path $data 'l4d_si_compat_runtime_results.json'
 if (Test-Path $result) { Remove-Item -LiteralPath $result }
@@ -31,15 +54,30 @@ $watcher=New-Object IO.FileSystemWatcher $data, (Split-Path $result -Leaf)
 $watcher.EnableRaisingEvents=$true
 $created=@()
 $process=$null
+$mountWritten=$false
 try {
     foreach ($link in $links) { New-Item -ItemType Junction -Path $link.Path -Target $link.Target | Out-Null; $created += $link }
+    if ($temporaryMount) {
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($mount)) -cne [Convert]::ToBase64String($originalMount)) { throw 'Mount configuration changed before the navigation probe.' }
+        [IO.File]::WriteAllBytes($mount,$temporaryMount)
+        $mountWritten=$true
+    }
     [IO.File]::WriteAllText($request,$Scenario,[Text.Encoding]::ASCII)
-    $arguments='-game garrysmod -console -condebug -noworkshop -insecure -windowed -w 800 -h 600 -novid -nosound -disableluarefresh +sv_lan 1 +maxplayers 1 +sv_cheats 1 +ai_disabled 1 +gamemode sandbox +map gm_construct'
+    $arguments="-game garrysmod -console -condebug -noworkshop -insecure -windowed -w 800 -h 600 -novid -nosound -disableluarefresh +sv_lan 1 +maxplayers 1 +sv_cheats 1 $aiArguments +gamemode sandbox +map $map"
     $process=Start-Process (Join-Path $GameDirectory 'bin\win64\gmod.exe') -WorkingDirectory $GameDirectory -ArgumentList $arguments -PassThru
     $change=$watcher.WaitForChanged(([IO.WatcherChangeTypes]::Created -bor [IO.WatcherChangeTypes]::Renamed),$TimeoutMilliseconds)
     if ($change.TimedOut) { throw 'No bounded runtime baseline report; inspect logs.' }
 } finally {
     if ($process -and !$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+    if ($mountWritten) {
+        try {
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($mount)) -ceq [Convert]::ToBase64String($temporaryMount)) {
+                [IO.File]::WriteAllBytes($mount,$originalMount)
+            } else { Write-Warning "Mount configuration changed concurrently; original bytes are in $mountBackup" }
+        } catch {
+            Write-Warning "Mount configuration could not be restored; original bytes are in $mountBackup. $_"
+        }
+    }
     if (Test-Path $request) { Remove-Item -LiteralPath $request }
     foreach ($link in $created) {
         $item=Get-Item -LiteralPath $link.Path
@@ -57,5 +95,5 @@ try {
 }
 $report=Get-Content -Raw $result | ConvertFrom-Json
 $report.tests | Format-Table name,passed,error -Wrap
-if (!$report.complete -or $report.scenario -ne $Scenario -or @($report.tests | Where-Object { !$_.passed }).Count) { throw 'Runtime fixture assertions failed.' }
+if (!$report.complete -or $report.scenario -ne $Scenario -or $report.map -ne $map -or @($report.tests | Where-Object { !$_.passed }).Count) { throw 'Runtime fixture assertions failed.' }
 if ($text -match '(?m)^\[(l4d_specials_compat|vjbase_compat_pinned)\]|Timer Failed!|Changing collision rules within a callback') { throw 'Unhandled addon errors or unsafe physics changes; inspect logs/runtime-console.log.' }

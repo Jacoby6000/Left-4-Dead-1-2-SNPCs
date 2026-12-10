@@ -61,7 +61,7 @@ return function(scenario, fixture)
 			local ply = player.GetAll()[1]
 			check("pinned VJ Base and real player available", function()
 				assert(VJ and IsValid(ply), "VJ Base/player unavailable")
-				assert(GetConVar("ai_disabled"):GetBool(), "Expected ordinary AI scheduling disabled")
+				assert(GetConVar("ai_disabled"):GetBool() == (scenario ~= "navigation-v1"), "Unexpected ordinary AI scheduling state")
 			end)
 			if not IsValid(ply) then finish() return end
 			ply:SetMaxHealth(10000) ply:SetHealth(10000)
