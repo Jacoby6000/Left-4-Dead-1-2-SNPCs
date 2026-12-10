@@ -198,7 +198,7 @@ function ENT:VomitBile()
 		ent:Activate()
 		local phys = ent:GetPhysicsObject()
 		if IsValid(phys) then
-			phys:SetVelocity(self:RangeAttackCode_GetShootPos() *0.6)
+			phys:SetVelocity(self:RangeAttackProjVel(ent) * 0.6)
 		end
 	end  
 end

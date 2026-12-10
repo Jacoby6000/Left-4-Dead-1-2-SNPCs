@@ -47,58 +47,30 @@ function ENT:CustomOnInitialize()
 	ParticleEffectAttach("tank_rock_throw_rock", PATTACH_ABSORIGIN_FOLLOW, self, 0)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:DeathEffects(data,phys)
-	ParticleEffect("tank_rock_throw_impact",data.HitPos,Angle(0,0,0),nil)     
-        local chunk1 = ents.Create("prop_physics")
-	chunk1:SetModel("models/props_debris/concrete_chunk02a.mdl")  
-        chunk1:SetPos(self:GetPos())
-        chunk1:Spawn()
-	chunk1:SetCollisionGroup(COLLISION_GROUP_NONE)
-        local chunk1phys = chunk1:GetPhysicsObject()
-	if IsValid(chunk1phys) then
-		chunk1phys:SetVelocity(self:GetUp() *100 +VectorRand() *150)
-	end
-        local chunk2 = ents.Create("prop_physics")
-	chunk2:SetModel("models/props_debris/concrete_chunk08a.mdl")  
-        chunk2:SetPos(self:GetPos())
-        chunk2:Spawn()
-	chunk2:SetCollisionGroup(COLLISION_GROUP_NONE)
-        local chunk2phys = chunk2:GetPhysicsObject()
-	if IsValid(chunk2phys) then
-		chunk2phys:SetVelocity(self:GetUp() *100 +VectorRand() *150)
-	end
-        local chunk3 = ents.Create("prop_physics")
-	chunk3:SetModel("models/props_debris/concrete_chunk09a.mdl")  
-        chunk3:SetPos(self:GetPos())
-        chunk3:Spawn()
-	chunk3:SetCollisionGroup(COLLISION_GROUP_NONE)
-        local chunk3phys = chunk3:GetPhysicsObject()
-	if IsValid(chunk3phys) then
-		chunk3phys:SetVelocity(self:GetUp() *100 +VectorRand() *150)
-	end
-        local chunk4 = ents.Create("prop_physics")
-	chunk4:SetModel("models/props_debris/concrete_chunk02a.mdl")  
-        chunk4:SetPos(self:GetPos())
-        chunk4:Spawn()
-	chunk4:SetCollisionGroup(COLLISION_GROUP_NONE)
-        local chunk4phys = chunk4:GetPhysicsObject()
-	if IsValid(chunk4phys) then
-		chunk4phys:SetVelocity(self:GetUp() *100 +VectorRand() *150)
-	end
-        local chunk5 = ents.Create("prop_physics")
-	chunk5:SetModel("models/props_debris/concrete_chunk02a.mdl")  
-        chunk5:SetPos(self:GetPos())
-        chunk5:Spawn()
-	chunk5:SetCollisionGroup(COLLISION_GROUP_NONE)
-        local chunk5phys = chunk5:GetPhysicsObject()
-	if IsValid(chunk5phys) then
-		chunk5phys:SetVelocity(self:GetUp() *100 +VectorRand() *150)
-	end 
-        timer.Simple(10,function() if IsValid(chunk1) then chunk1:Remove() end end)    
-        timer.Simple(10,function() if IsValid(chunk2) then chunk2:Remove() end end)
-        timer.Simple(10,function() if IsValid(chunk3) then chunk3:Remove() end end) 
-        timer.Simple(10,function() if IsValid(chunk4) then chunk4:Remove() end end)            
-        timer.Simple(10,function() if IsValid(chunk5) then chunk5:Remove() end end)    
+local chunkModels = {
+	"models/props_debris/concrete_chunk02a.mdl", "models/props_debris/concrete_chunk08a.mdl",
+	"models/props_debris/concrete_chunk09a.mdl", "models/props_debris/concrete_chunk02a.mdl",
+	"models/props_debris/concrete_chunk02a.mdl"
+}
+
+function ENT:DeathEffects(data)
+	local position = self:GetPos()
+	local up = self:GetUp()
+	ParticleEffect("tank_rock_throw_impact", data and data.HitPos or position, angle_zero)
+	-- VJ calls this hook during impact. Spawn the replacement physics objects afterward.
+	timer.Simple(0, function()
+		for _, model in ipairs(chunkModels) do
+			local chunk = ents.Create("prop_physics")
+			if not IsValid(chunk) then continue end
+			chunk:SetModel(model)
+			chunk:SetPos(position)
+			chunk:Spawn()
+			chunk:SetCollisionGroup(COLLISION_GROUP_NONE)
+			local phys = chunk:GetPhysicsObject()
+			if IsValid(phys) then phys:SetVelocity(up * 100 + VectorRand() * 150) end
+			SafeRemoveEntityDelayed(chunk, 10)
+		end
+	end)
 end
 /*-----------------------------------------------
 	*** Copyright (c) 2018-2021 by Hirasmous, All rights reserved. *** 

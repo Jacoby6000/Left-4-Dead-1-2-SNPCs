@@ -1,5 +1,5 @@
 ENT.Type 			= "anim"
-ENT.Base 			= "obj_vj_projectile_base"
+ENT.Base 			= "base_anim"
 ENT.PrintName		= "Fire"
 ENT.Author 			= "Hirasmous"
 ENT.Contact 		= "http://vrejgaming.webs.com/"

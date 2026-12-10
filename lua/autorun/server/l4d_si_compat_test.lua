@@ -4,7 +4,10 @@ if not file.Exists(request, "DATA") then return end
 local value = file.Read(request, "DATA")
 file.Delete(request)
 if not game.SinglePlayer() then return end
-local fixtures = {["baseline-v1"] = false, ["smoker-v1"] = "smoker", ["charger-v1"] = "charger", ["jockey-v1"] = "jockey"}
+local fixtures = {
+	["baseline-v1"] = false, ["smoker-v1"] = "smoker", ["charger-v1"] = "charger",
+	["jockey-v1"] = "jockey", ["effects-v1"] = "effects"
+}
 local fixture = fixtures[value]
 if fixture == nil then return end
 AddCSLuaFile("l4d_si_compat_dev/runtime_client.lua")

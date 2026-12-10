@@ -234,7 +234,7 @@ function ENT:CustomRangeAttackCode()
 	ent:Activate()
 	local phys = ent:GetPhysicsObject()
 	if IsValid(phys) then
-		phys:SetVelocity(self:RangeAttackCode_GetShootPos() *0.7 +self:GetUp()*175) 
+		phys:SetVelocity(self:RangeAttackProjVel(ent) * 0.7 + self:GetUp() * 175)
 	end
 	local randattackr = math.random(1,3)
 	if randattackr == 1 then							  

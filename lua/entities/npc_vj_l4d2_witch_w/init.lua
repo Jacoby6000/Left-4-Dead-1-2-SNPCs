@@ -198,8 +198,7 @@ function ENT:DisableAggression()
 	self:ClearPoseParameters()
 	self.HasPoseParameterLooking = false
 	self.Behavior = VJ_BEHAVIOR_PASSIVE
-	self.VJ_DoSetEnemy(nil)
-	self:VJ_PlaySequence("Idle_Pre_Retreat")
+	self:PlayAnim("Idle_Pre_Retreat")
 	timer.Simple(self:SequenceDuration(self:LookupSequence("Idle_Pre_Retreat")), function()
 		if !IsValid(self) then return end
 		if self.IsSitting == true then

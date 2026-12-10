@@ -17,17 +17,19 @@ ENT.VJ_AddEntityToSNPCAttackList = true
 ENT.PukeVictims = {}
 ENT.Attracted_Zombies = {}
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:CustomOnInitialize()
+function ENT:Initialize()
 	self:SetModel("models/spitball_medium.mdl")
-
+	self:SetMoveType(MOVETYPE_NONE)
+	self:SetSolid(SOLID_NONE)
 	self:SetNoDraw(true)
 	self:DrawShadow(false)
 	--ParticleEffectAttach("vomit_jar", PATTACH_ABSORIGIN, self, 0)
 	
-	for i = 1, #self.PukeVictims do
-		local ent = self.PukeVictims[i]
-		self.PukeVictims[i] = {ent, 0}
+	local victims = {}
+	for _, ent in ipairs(self.PukeVictims) do
+		if IsValid(ent) then victims[#victims + 1] = {ent, 0} end
 	end
+	self.PukeVictims = victims
 
 	timer.Simple(10, function()
 		if !IsValid(self) then return end
@@ -35,7 +37,7 @@ function ENT:CustomOnInitialize()
 	end)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:CustomOnThink()
+function ENT:Think()
 	for _, x in ipairs(ents.FindInSphere(self:GetPos(), 12000)) do
 		if x:IsNPC() && string.find(x:GetClass(), "npc_vj_l4d_com") then
 			local tbl = self.PukeVictims
