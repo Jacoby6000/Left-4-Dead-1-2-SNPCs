@@ -54,17 +54,25 @@ local function actor(index, ply)
 		end)
 	end)
 end
-hook.Add("InitPostEntity", "L4DSICompatBaseline", function()
-	timer.Simple(8, function()
-		local ply = player.GetAll()[1]
-		check("pinned VJ Base and real player available", function()
-			assert(VJ and IsValid(ply), "VJ Base/player unavailable")
-			assert(GetConVar("ai_disabled"):GetBool(), "Baseline is not isolated from ability execution")
+return function(scenario)
+	report.scenario = scenario
+	hook.Add("InitPostEntity", "L4DSICompatBaseline", function()
+		timer.Simple(8, function()
+			local ply = player.GetAll()[1]
+			check("pinned VJ Base and real player available", function()
+				assert(VJ and IsValid(ply), "VJ Base/player unavailable")
+				assert(GetConVar("ai_disabled"):GetBool(), "Expected ordinary AI scheduling disabled")
+			end)
+			if not IsValid(ply) then finish() return end
+			ply:SetMaxHealth(10000) ply:SetHealth(10000)
+			if scenario == "smoker-v1" then
+				local testSmoker = include("l4d_si_compat_dev/smoker.lua")
+				testSmoker(ply, check, report, finish)
+			else
+				ply:SendLua('include("l4d_si_compat_dev/runtime_client.lua")')
+				actor(1, ply)
+			end
 		end)
-		if not IsValid(ply) then finish() return end
-		ply:SetMaxHealth(10000) ply:SetHealth(10000)
-		ply:SendLua('include("l4d_si_compat_dev/runtime_client.lua")')
-		actor(1, ply)
 	end)
-end)
-timer.Simple(75, function() if not finished then check("bounded baseline deadline", function() error("Baseline did not complete") end) finish() end end)
+	timer.Simple(75, function() if not finished then check("bounded fixture deadline", function() error("Fixture did not complete") end) finish() end end)
+end

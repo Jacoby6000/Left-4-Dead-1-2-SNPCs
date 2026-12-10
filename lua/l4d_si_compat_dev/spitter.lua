@@ -1,5 +1,6 @@
 return function(ply, check, report, done)
 	local actor, projectile
+	local launchPosition
 	local projectileClass = "obj_vj_l4d2_spit"
 	local puddleClass = "obj_vj_l4d2_acidpuddle"
 	local origin = ply:GetPos()
@@ -48,15 +49,17 @@ return function(ply, check, report, done)
 			if candidate:GetOwner() == actor then projectile = candidate break end
 		end
 		assert(IsValid(projectile) and IsValid(projectile:GetPhysicsObject()), "Owned spit projectile or physics missing")
-		assert(projectile:GetPhysicsObject():GetVelocity():Length() > 0, "Spit projectile stationary")
+		launchPosition = projectile:GetPos()
 		assert(actor.IsTakingCover and actor:GetNW2Int("SpitT") > CurTime(), "Spit cooldown/cover callback did not run")
 	end)
 
 	timer.Simple(3, function()
 		check("Spitter impact produces owned acid", function()
 			local acid = puddles()
-			report.spitter = {puddlesAtThreeSeconds = #acid, healthAfterImpact = ply:Health()}
+			local travel = IsValid(projectile) and launchPosition and projectile:GetPos():Distance(launchPosition) or 0
+			report.spitter = {puddlesAtThreeSeconds = #acid, healthAfterImpact = ply:Health(), projectileTravel = travel}
 			assert(#acid > 0, "No puddles following projectile flight")
+			assert(travel > 4, "Spit did not travel before impact")
 			ply:SetPos(acid[1]:GetPos() + Vector(0, 0, 4))
 		end)
 		local afterImpact = ply:Health()

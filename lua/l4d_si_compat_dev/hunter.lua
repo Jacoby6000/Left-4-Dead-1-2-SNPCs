@@ -82,6 +82,44 @@ end
 return function(ply, check, report, done)
 	report.hunter = {}
 	run(ply, check, report, "dismount", function()
-		run(ply, check, report, "removal", done)
+		run(ply, check, report, "removal", function()
+			local first, second
+			local firstPounce, secondPounce
+			check("two Hunter variants register distinct pounce timers and input hooks", function()
+				first = ents.Create("npc_vj_l4d2_hunter")
+				second = ents.Create("npc_vj_l4d_hunter")
+				assert(IsValid(first) and IsValid(second), "Concurrent Hunter fixtures missing")
+				first:SetPos(ply:GetPos() + Vector(200, 0, 8))
+				second:SetPos(ply:GetPos() + Vector(0, 200, 8))
+				first:Spawn()
+				second:Spawn()
+				for _, actor in ipairs({first, second}) do
+					actor.CheckEnemyTimer = 0
+					actor:OnLeapAttack("PostInit", ply)
+				end
+				firstPounce, secondPounce = first.HunterPounce, second.HunterPounce
+				assert(firstPounce.targetTimer ~= secondPounce.targetTimer and firstPounce.landTimer ~= secondPounce.landTimer, "Hunter timer names collided")
+				local callbacks = hook.GetTable().KeyPress
+				assert(callbacks and callbacks[first] and callbacks[second], "Hunter controller hook overwritten")
+			end)
+			timer.Simple(0.25, function()
+				check("cancelling one Hunter leaves the other pounce active", function()
+					assert(firstPounce and secondPounce and timer.Exists(firstPounce.targetTimer) and timer.Exists(secondPounce.targetTimer), "Both target timers must run first")
+					first:DismountHunter()
+					assert(first.HunterPounce == nil and second.HunterPounce == secondPounce and timer.Exists(secondPounce.targetTimer), "Pounce cancellation affected another Hunter")
+					first:Remove()
+				end)
+				timer.Simple(0.1, function()
+					check("removed Hunter leaves no active input hook or target timer", function()
+						assert(firstPounce and not timer.Exists(firstPounce.targetTimer), "Target timer survived cancellation")
+						local callbacks = hook.GetTable().KeyPress
+						assert(callbacks and not callbacks[first] and callbacks[second], "Actor removal disturbed controller hook ownership")
+					end)
+					SafeRemoveEntity(first)
+					SafeRemoveEntity(second)
+					done()
+				end)
+			end)
+		end)
 	end)
 end

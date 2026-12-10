@@ -98,7 +98,7 @@ ENT.GeneralSoundPitch2 = 105
 ENT.UseTheSameGeneralSoundPitch = false
 
 -- Custom --
-ENT.nEntityIndex = -1 --this is for identifying timers unique to each hunter in the world
+local nextHunterTimerID = 0
 ENT.IncapacitationRange = 100 --how close can he be to incapacitate his enemies?
 ENT.HasEnemyIncapacitated = false --is he in range of being incapacitated?
 ENT.IsPouncing = false --is the sequence "Melee_Pounce" playing?
@@ -136,40 +136,25 @@ util.AddNetworkString("L4D2HunterHUDGhost")
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnInitialize()
 	self:L4D2_InitializeHooks()
+	nextHunterTimerID = nextHunterTimerID + 1
+	self.HunterTimerPrefix = "L4DSI.Hunter." .. nextHunterTimerID
 
-	hook.Add("KeyPress", "hunter_Crouch", function(ply, key)
-		if self.VJ_TheController == ply && !self.IsGhosted && !self.IsIncapacitating then
-			if key == IN_DUCK then
-				self.HasLeapAttack = true
-				self:EmitSound("HunterZombie.Warn")
-				self.TimeUntilLeapAttackVelocity = 0
-			end
+	hook.Add("KeyPress", self, function(actor, ply, key)
+		if actor.VJ_TheController ~= ply or actor.IsGhosted then return end
+		if key == IN_DUCK and not actor.IsIncapacitating then
+			actor.HasLeapAttack = true
+			actor:EmitSound("HunterZombie.Warn")
+			actor.TimeUntilLeapAttackVelocity = 0
+		elseif key == IN_JUMP and actor.HunterPin and GetConVar("vj_l4d2_dismount"):GetBool() then
+			actor:DismountHunter()
+			actor:VJ_ACT_PLAYACTIVITY("Jump", true, 0, false)
+			actor:SetVelocity(actor:GetUp() * 200 - actor:GetForward() * 400)
 		end
 	end)
-	hook.Add("KeyRelease", "hunter_CrouchRelease", function(ply, key)
-		if self.VJ_TheController == ply && !self.IsGhosted && !self.IsIncapacitating then
-			if key == IN_DUCK then
-				self.HasLeapAttack = false
-				self.TimeUntilLeapAttackVelocity = 2
-			end
-		end
-	end)
-	hook.Add("KeyPress", "hunter_Dismount", function(ply, key)
-		if GetConVar("vj_l4d2_dismount"):GetInt() == 1 then
-			if self.HasEnemyIncapacitated then
-				if self.VJ_TheController == ply then
-					if key == IN_JUMP then
-						self.HasEnemyIncapacitated = false
-						self:VJ_ACT_PLAYACTIVITY("Jump", true, 0, false)
-						self:SetVelocity(self:GetUp() * 200 - self:GetForward() * 400)
-						timer.Simple(2, function()
-							if !IsValid(self) then return end
-							self:DismountHunter()
-						end)
-					end
-				end
-			end
-		end
+	hook.Add("KeyRelease", self, function(actor, ply, key)
+		if actor.VJ_TheController ~= ply or actor.IsGhosted or actor.IsIncapacitating or key ~= IN_DUCK then return end
+		actor.HasLeapAttack = false
+		actor.TimeUntilLeapAttackVelocity = 2
 	end)
 
 	self:SetHullType(self.HullType)
@@ -178,6 +163,7 @@ function ENT:CustomOnInitialize()
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:OnGhost()
+	self:DismountHunter()
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:OnUnGhost()
@@ -288,6 +274,7 @@ function ENT:HunterIncapacitate(ent)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:DismountHunter()
+	self:CancelHunterPounce()
 	local pin = self.HunterPin
 	self.HunterPin = nil
 	self.pIncapacitatedEnemy = nil
@@ -332,6 +319,14 @@ function ENT:DismountHunter()
 	self.pEnemyRagdoll = nil
 	SafeRemoveEntity(self.Camera)
 	self.Camera = nil
+end
+
+function ENT:CancelHunterPounce()
+	local pounce = self.HunterPounce
+	self.HunterPounce = nil
+	if not pounce then return end
+	timer.Remove(pounce.landTimer)
+	timer.Remove(pounce.targetTimer)
 end
 
 function ENT:BeginHunterPin(enemy)
@@ -414,30 +409,37 @@ function ENT:CustomOnLeapAttack_BeforeStartTimer()
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnLeapAttack_AfterStartTimer()
-	self.nEntityIndex = self:EntIndex()
+	self:CancelHunterPounce()
+	self.HunterPounceSequence = (self.HunterPounceSequence or 0) + 1
+	local prefix = self.HunterTimerPrefix .. "." .. self.HunterPounceSequence
+	local pounce = {landTimer = prefix .. ".land", targetTimer = prefix .. ".target"}
+	self.HunterPounce = pounce
+	local landTimer = pounce.landTimer
+	local targetTimer = pounce.targetTimer
+	local function active()
+		return IsValid(self) and self.HunterPounce == pounce and not self.Dead and not self.IsGhosted and not self:IsShoved()
+	end
 	self:SetNW2Float("PounceT",CurTime() +self.NextLeapAttackTime)
 	if self.VJ_IsBeingControlled == false then
 		timer.Simple(self.JumpAttackTimer1,function()
-			if IsValid(self) && IsValid(self:GetEnemy()) then
-				if self:IsShoved() then return end 
+			if active() && IsValid(self:GetEnemy()) then
 				self:VJ_ACT_PLAYACTIVITY("Pounce_01",true,1.7,true) 
 			end	
-			if IsValid(self) then 
+			if active() then
 				self.AnimTbl_Run = {ACT_RUN}
 				self.AnimTbl_Walk = {ACT_RUN}		   
 			end 
 		end)
 	elseif self.VJ_IsBeingControlled == true then
 		timer.Simple(0,function()
-			if IsValid(self) then 
+			if active() then
 				self:VJ_ACT_PLAYACTIVITY("Pounce_01",true,1.7,true)		
 			end
 		end)
 	end
 	if self.VJ_IsBeingControlled == false then
 		timer.Simple(self.JumpAttackTimer2, function()
-			if IsValid(self) && IsValid(self:GetEnemy()) then 
-				if self:IsShoved() then return end 
+			if active() && IsValid(self:GetEnemy()) then
 				self:VJ_ACT_PLAYACTIVITY("Pounce_Idle_01",false,1.2,false)
 				ParticleEffectAttach("hunter_motion_blur",PATTACH_POINT_FOLLOW,self,self:LookupAttachment("attach_blur"))
 				ParticleEffect("hunter_leap_dust",self:GetPos(),self:GetAngles())   
@@ -445,7 +447,7 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 		end)
 	elseif self.VJ_IsBeingControlled == true then
 		timer.Simple(0.1, function()
-			if IsValid(self) && IsValid(self:GetEnemy()) then 
+			if active() && IsValid(self:GetEnemy()) then
 				self:VJ_ACT_PLAYACTIVITY("Pounce_Idle_01",true,1.2,true)
 				ParticleEffectAttach("hunter_motion_blur",PATTACH_POINT_FOLLOW,self,self:LookupAttachment("attach_blur"))
 				ParticleEffect("hunter_leap_dust",self:GetPos(),self:GetAngles())   
@@ -454,11 +456,9 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 	end
 	if self.VJ_IsBeingControlled == false then
 		timer.Simple(self.JumpAttackTimer, function()
-			if IsValid(self) && IsValid(self:GetEnemy()) then 
-				if self:IsShoved() then return end 
-				if timer.Exists("Hunter_Land") then timer.Stop("Hunter_Land") end
-				timer.Create("Hunter_Land", 0.14, 11, function()  
-					if !IsValid(self) then return end
+			if active() && IsValid(self:GetEnemy()) then
+				timer.Create(landTimer, 0.14, 11, function()
+					if not active() then return end
 					if self.HasEnemyIncapacitated == true then return end
 					local tr = util.TraceLine( {
 						start = self:GetPos() +self:OBBCenter(),
@@ -468,18 +468,16 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 					} )
 					if tr.HitWorld then
 						self:VJ_ACT_PLAYACTIVITY("vjseq_Lunge_Land_Low_Nav_01",false,1.5,false) 
-						timer.Stop("Hunter_Land")
-						timer.Stop("Hunter"..tostring(id).."_HasEnemyInRange")
+						timer.Remove(landTimer)
 					end
 				end)		  
 			end
 		end)
 	elseif self.VJ_IsBeingControlled == true then
 		timer.Simple(0, function()
-			if IsValid(self) then	  
-				if timer.Exists("Hunter_Land") then timer.Stop("Hunter_Land") end
-				timer.Create("Hunter_Land", 0.14, 11, function()
-					if IsValid(self) then  
+			if active() then
+				timer.Create(landTimer, 0.14, 11, function()
+					if active() then
 						if self.HasEnemyIncapacitated == true then return end
 						local tr = util.TraceLine( {
 							start = self:GetPos() +self:OBBCenter(),
@@ -489,7 +487,7 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 						} )
 						if tr.HitWorld then
 							self:VJ_ACT_PLAYACTIVITY("vjseq_Lunge_Land_Low_Nav_01",false,1.5,false) 
-							timer.Stop("Hunter_Land")
+							timer.Remove(landTimer)
 						end
 					end
 				end)
@@ -498,12 +496,9 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 	end
 
 	timer.Simple(self.CheckEnemyTimer, function()
-		if IsValid(self) then 
-			if self:IsShoved() then return end
-			if timer.Exists("Hunter"..tostring(self.nEntityIndex).."_HasEnemyInRange") then timer.Stop("Hunter"..tostring(id).."_HasEnemyInRange") end --if the same timer is playing, stop it
-			timer.Create("Hunter"..tostring(self.nEntityIndex).."_HasEnemyInRange", 0.1, 11, function() --like a think function, checks every 0.1 second to see if an enemy is in range for incapacitation
-				if !IsValid(self) then return end
-				local id = self.nEntityIndex
+		if active() then
+			timer.Create(targetTimer, 0.1, 11, function() -- checks for a nearby victim during the pounce
+				if not active() then return end
 				local tbControllers = {}
 				for _, x in ipairs(ents.FindByClass("npc_vj_l4d*")) do
 					if x.VJ_IsBeingControlled then
@@ -520,13 +515,13 @@ function ENT:CustomOnLeapAttack_AfterStartTimer()
 									return
 								end
 								if not self:CanIncapacitate(enemy) then
-									timer.Stop("Hunter"..tostring(id).."_HasEnemyInRange")
+									timer.Remove(targetTimer)
 									return
 								end
 								if enemy:LookupBone("ValveBiped.Bip01_Pelvis") || enemy:IsPlayer() then
 									local dist = self:GetPos():Distance(enemy:GetPos())
 									if dist <= self.IncapacitationRange then
-										timer.Stop("Hunter"..tostring(id).."_HasEnemyInRange") --kill the timer
+										timer.Remove(targetTimer)
 										VJ_CreateSound(v,"player/hunter/hit/tackled_1.mp3",75,self:VJ_DecideSoundPitch(100,100))
 										self:SetLocalVelocity(self:GetForward() * 0) --stop the hunter from lunging forward
 										enemy:SetLocalVelocity(self:GetForward() * 0)
@@ -851,6 +846,7 @@ function ENT:CustomOnTakeDamage_AfterDamage(dmginfo,hitgroup)
 	if self.pIncapacitatedEnemy && dmginfo:GetAttacker() == self.pIncapacitatedEnemy then return end
 	if self:IsShoved() then return end
 	if dmginfo:GetDamageType() == DMG_CLUB || dmginfo:GetDamageType() == DMG_GENERIC then
+		self:CancelHunterPounce()
 		self:StopAttacks(true)
 		self.vAct_StopAttacks = true
 		local function GetDirection()
@@ -899,6 +895,8 @@ function ENT:CustomOnDeath_AfterCorpseSpawned(dmginfo, hitgroup, GetCorpse)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnRemove()
+	hook.Remove("KeyPress", self)
+	hook.Remove("KeyRelease", self)
 	self:DismountHunter()
 end
 /*-----------------------------------------------

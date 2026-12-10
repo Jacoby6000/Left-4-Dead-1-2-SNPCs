@@ -20,7 +20,7 @@ Use `.\scripts\prepare-dependency.ps1 -WorkshopArchive <path-to-pinned-gma>` to 
 
 `scripts/test-runtime.ps1` runs an opt-in stock-map fixture in the interactive Windows desktop with AI disabled. It checks real server construction/removal, client loading, and scripted ability execution through the provider. The runner leases only this clone and the pinned VJ directory, captures errors/reports under ignored `logs/`, and stops only its own process. The locally installed Onslaught addon was visible to Sandbox; its survival gamemode was not selected.
 
-Latest accepted checkpoint: **43/43 checks** on Windows x86-64 GMod `2026.12.03` / pinned VJ Base `3.2.0`: construction/client loading, Spitter acid, and Hunter dismount and removal. Pinned-player lifecycle across all actors and release reasons, VJ traversal on NAV-only L4D2 maps, and two-client ability behavior remain open. The accepted Onslaught common/Director/weapon pilot is in a separate repository and remains unchanged/unadvertised for specials.
+Latest accepted checkpoint: **46/46 checks** on Windows x86-64 GMod `2026.12.03` / pinned VJ Base `3.2.0`: construction/client loading, Spitter acid, and Hunter dismount, removal and callback isolation. Pinned-player lifecycle across all actors and release reasons, VJ traversal on NAV-only L4D2 maps, and two-client ability behavior remain open. The accepted Onslaught common/Director/weapon pilot is in a separate repository and remains unchanged/unadvertised for specials.
 
 ## Acceptance sequence
 
@@ -45,3 +45,7 @@ The clean 33-check rerun verifies ranged acid damage and expiration, then kills 
 The first Hunter fixture invokes VJ's `OnLeapAttack("PostInit")` and observes the real pin and manual dismount. It reproduced replacement of the survivor's pistol entity, the survivor tint changing to white, and the pin camera surviving release (`logs/hunter-before-results.json`). The same run observed only six death puddles at the four-second sample, despite the clean Spitter run observing eight; the fixture now samples at six seconds to allow for physics settling before the timed spread completes.
 
 The clean 43-check rerun pins the player twice and verifies manual dismount and removal of the Hunter. Both retain the exact pistol and ammo, restore movement/collision/render/observer state, and remove the pin camera. The server blocks weapon use while pinned instead of stripping and re-granting the inventory. The release hooks now identify the Hunter and that specific pin. Autonomous selection, controller input, simultaneous pounces, victim or actor death/disconnect, and client HUD/viewmodel rendering are still acceptance work.
+
+The 46-check expansion starts the L4D1 and L4D2 Hunters' pounce paths concurrently. Both target timers and controller input hooks coexist; cancelling/removing one Hunter leaves the other's callbacks in place. Delayed pounce work now checks its exact actor and pounce attempt. This run exercises concurrent callback ownership, with no claim of two simultaneous player pins. It also checks positive Spitter projectile travel after physics updates rather than requiring velocity to read nonzero in the spawn tick.
+
+Run `.\scripts\test-runtime.ps1 -Scenario smoker-v1` for the targeted Smoker probe. It exercises VJ range execution, physical tongue impact and early cancellation against a real Sandbox player.

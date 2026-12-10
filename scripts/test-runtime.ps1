@@ -1,4 +1,8 @@
-param([string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod', [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000)
+param(
+    [string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod',
+    [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000,
+    [ValidateSet('baseline-v1','smoker-v1')][string]$Scenario='baseline-v1'
+)
 $ErrorActionPreference='Stop'
 if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Run the GMod fixture in the interactive Windows desktop session.' }
 if (Get-Process gmod,hl2,srcds -ErrorAction SilentlyContinue) { throw 'Close the running game before testing.' }
@@ -29,7 +33,7 @@ $created=@()
 $process=$null
 try {
     foreach ($link in $links) { New-Item -ItemType Junction -Path $link.Path -Target $link.Target | Out-Null; $created += $link }
-    [IO.File]::WriteAllText($request,'baseline-v1',[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($request,$Scenario,[Text.Encoding]::ASCII)
     $arguments='-game garrysmod -console -condebug -noworkshop -insecure -windowed -w 800 -h 600 -novid -nosound -disableluarefresh +sv_lan 1 +maxplayers 1 +sv_cheats 1 +ai_disabled 1 +gamemode sandbox +map gm_construct'
     $process=Start-Process (Join-Path $GameDirectory 'bin\win64\gmod.exe') -WorkingDirectory $GameDirectory -ArgumentList $arguments -PassThru
     $change=$watcher.WaitForChanged(([IO.WatcherChangeTypes]::Created -bor [IO.WatcherChangeTypes]::Renamed),$TimeoutMilliseconds)
@@ -53,5 +57,5 @@ try {
 }
 $report=Get-Content -Raw $result | ConvertFrom-Json
 $report.tests | Format-Table name,passed,error -Wrap
-if (!$report.complete -or @($report.tests | Where-Object { !$_.passed }).Count) { throw 'Runtime baseline assertions failed.' }
+if (!$report.complete -or $report.scenario -ne $Scenario -or @($report.tests | Where-Object { !$_.passed }).Count) { throw 'Runtime fixture assertions failed.' }
 if ($text -match '(?m)^\[(l4d_specials_compat|vjbase_compat_pinned)\]|Timer Failed!|Changing collision rules within a callback') { throw 'Unhandled addon errors or unsafe physics changes; inspect logs/runtime-console.log.' }
