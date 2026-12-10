@@ -103,8 +103,6 @@ ENT.pIncapacitatedEnemy = nil
 ENT.pEnemyRagdoll = nil
 ENT.IncapAnimation = "Jockey_Ride"
 ENT.vecLastPos = Vector(0, 0, 0)
-ENT.tblEnemyAmmo = {}
-ENT.tblEnemyWeapons = {}
 ENT.GhostRunAwayT = CurTime()
 ENT.CanSpawnWhileGhosted = false
 ENT.HasSpawned = false
@@ -112,7 +110,6 @@ ENT.IsGhosted = false
 ENT.CanPounce = true
 ENT.FootStepType = "CommonLight"
 ENT.pNavigator = nil
-ENT.EnemyCollisionBounds = nil
 ENT.IncapDamage = 3
 ENT.NextAlertSound = CurTime() 
 ENT.HasRandomAlertSounds = false
@@ -123,22 +120,14 @@ util.AddNetworkString("L4D2JockeyHUDGhost")
 function ENT:CustomOnInitialize()
 	self:L4D2_InitializeHooks()
 
-	hook.Add("KeyPress", "jockey_Dismount", function(ply, key)
-		if GetConVar("vj_l4d2_dismount"):GetInt() == 1 then
-			if self.HasEnemyIncapacitated then
-				if self.VJ_TheController == ply then
-					if key == IN_JUMP then
-						self.HasEnemyIncapacitated = false
-						self:VJ_ACT_PLAYACTIVITY("Pounce", true, 0, false)
-						self:SetVelocity(self:GetUp() * 100 - self:GetForward() * 200)
-						timer.Simple(2, function()
-							if !IsValid(self) then return end
-							self:ResetJockey()
-						end)
-					end
-				end
-			end
-		end
+	hook.Add("KeyPress", self, function(actor, ply, key)
+		local ride = actor.JockeyRide
+		if not ride or key ~= IN_JUMP or not GetConVar("vj_l4d2_dismount"):GetBool() then return end
+		local navigator = actor.pNavigator
+		if ply ~= actor.VJ_TheController and (not IsValid(navigator) or ply ~= navigator.VJ_TheController) then return end
+		actor:ResetJockey()
+		actor:VJ_ACT_PLAYACTIVITY("Pounce", true, 0, false)
+		actor:SetVelocity(actor:GetUp() * 100 - actor:GetForward() * 200)
 	end)
 
 	self:SetHullType(self.HullType)
@@ -149,6 +138,7 @@ function ENT:CustomOnInitialize()
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:OnGhost()
+	if self.JockeyRide then self:ResetJockey() end
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:OnUnGhost()
@@ -229,92 +219,83 @@ function ENT:PlayVassalationSound(lvl)
 	end)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
-function ENT:ResetJockey()
-	self:ClearPoseParameters()
-	self:SetParent(nil)
-	if IsValid(self.pNavigator) then
-		self:SetPos(self.pNavigator:GetPos())
-		if self.pNavigator.VJ_IsBeingControlled == true then
-			local ctrl = self.pNavigator.VJ_TheController
-			ctrl.VJ_TheControllerEntity:StopControlling(true)
-			if self:Health() > 0 then
-				local SpawnControllerObject = ents.Create("obj_vj_npccontroller")
-				SpawnControllerObject.VJCE_Player = ctrl
-				SpawnControllerObject:SetControlledNPC(self)
-				SpawnControllerObject:Spawn()
-				SpawnControllerObject:StartControlling()
-			end
-		end
-		self.pNavigator:Remove()
-	end
+function ENT:ResetJockey(ending)
+	local ride = self.JockeyRide
+	local navigator = self.pNavigator
+	self.JockeyRide = nil
+	self.pNavigator = nil
+	self.pIncapacitatedEnemy = nil
 	self.HasEnemyIncapacitated = false
+	if not ride then return end
+	self:ClearPoseParameters()
+	if self:GetParent() == navigator then self:SetParent(nil) end
+	hook.Remove("ShouldCollide", self)
+	hook.Remove("SetupMove", self)
+	hook.Remove("StartCommand", self)
+	hook.Remove("PlayerSwitchWeapon", self)
+	hook.Remove("PostPlayerDeath", self)
+	hook.Remove("PlayerDisconnected", self)
+	self:SetCollisionBounds(ride.jockeyMins, ride.jockeyMaxs)
+	self:SetCustomCollisionCheck(ride.jockeyCollision)
+	self:CollisionRulesChanged()
 	if self.IncapSong then
 		self.IncapSong:Stop()
 		self.IncapSong = nil
 	end
-	self:VJ_ACT_PLAYACTIVITY(ACT_IDLE)
+	if self.IncapSound then
+		self.IncapSound:Stop()
+		self.IncapSound = nil
+	end
+	if not ending then self:VJ_ACT_PLAYACTIVITY(ACT_IDLE) end
 	self.AnimTbl_IdleStand = {ACT_IDLE}
 	self.MovementType = VJ_MOVETYPE_GROUND
-	self:SetCollisionBounds(Vector(-13, -13, 0),Vector(13, 13, self:OBBMaxs().z / 2))
-	self:SetPos(self:GetPos() + self:GetUp() * self:OBBMaxs().z)
-	if !IsValid(self.pIncapacitatedEnemy) then return end
-	local enemy = self.pIncapacitatedEnemy
-	self:Incap_Lighting(enemy, true)
-	enemy:SetCollisionBounds(self.EnemyCollisionBounds[1], self.EnemyCollisionBounds[2])
-	enemy:SetParent(nil)
-	enemy:SetPos(self:GetPos())
-	if not enemy:IsNPC() then
-		enemy:SetPos(self:GetPos())
+	if IsValid(navigator) and not ending then
+		self:SetPos(navigator:GetPos() + self:GetUp() * self:OBBMaxs().z)
 	end
-	if IsValid(enemy:GetActiveWeapon()) then
-		enemy:GetActiveWeapon():SetNoDraw(false)
-	end
-	hook.Add("ShouldCollide", "Jockey_EnableCollisions", function(ent1, ent2)
-		if (ent1 == self and ent2 == enemy) then return true end
-	end)
-	enemy:SetRenderMode(0)
-	enemy:SetColor(Color(255, 255, 255, 255))
-	if enemy:GetNoDraw() == true then
-		enemy:SetNoDraw(false)
-	end
-	if enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION) then
-		enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION)
-	end
-	enemy:SetMoveType(self.EnemyMoveType)
-	self.EnemyMoveType = nil
-	if enemy:IsPlayer() then
-		if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
-			enemy:SetObserverMode(0)
-			enemy:DrawViewModel(true)
-			enemy:DrawWorldModel(true)
+
+	local enemy = ride.enemy
+	if IsValid(enemy) then
+		enemy:RemoveCallOnRemove("L4DSI.JockeyVictim")
+		if enemy:GetParent() == navigator then
+			local originalParent = IsValid(ride.parent) and ride.parent or nil
+			enemy:SetParent(originalParent)
+			if not originalParent and IsValid(navigator) then enemy:SetPos(navigator:GetPos()) end
 		end
-		if table.Count(self.tblEnemyWeapons) > 0 then
-            for i = 1, table.Count(self.tblEnemyWeapons) do
-                local tbl = self.tblEnemyWeapons
-                enemy.VJ_CanBePickedUpWithOutUse = true
-                enemy.VJ_CanBePickedUpWithOutUse_Class = tbl[i][1]
-                enemy:Give(tbl[i][1], true)
-                local wpn = enemy:GetWeapon(tbl[i][1])
-                if tbl[i][2][1] ~= -1 then
-                    wpn:SetClip1(tbl[i][2][2])
-                end
-                if tbl[i][3][1] ~= -1 then
-                    wpn:SetClip2(tbl[i][3][2])
-                end
-            end
-            if enemy:HasWeapon(self.EnemyActiveWeapon) then
-                enemy:SetActiveWeapon(enemy:GetWeapon(self.EnemyActiveWeapon))
-            end
-        end
-		for a, c in ipairs(self.tblEnemyAmmo) do
-			enemy:GiveAmmo(c, game.GetAmmoName(a), true)
+		enemy:SetCollisionBounds(ride.enemyMins, ride.enemyMaxs)
+		enemy:SetCustomCollisionCheck(ride.enemyCollision)
+		enemy:CollisionRulesChanged()
+		enemy:SetNoDraw(ride.noDraw)
+		if enemy:IsPlayer() then
+			self:Incap_Lighting(enemy, true)
+			if ride.camera and enemy:GetObserverTarget() == ride.camera then
+				enemy:SpectateEntity(IsValid(ride.observerTarget) and ride.observerTarget or NULL)
+				enemy:SetObserverMode(ride.observerMode)
+			end
+		elseif IsValid(ride.weapon) and ride.weapon:GetOwner() == enemy then
+			ride.weapon:SetNoDraw(ride.weaponNoDraw)
 		end
 	end
-	if IsValid(self.pEnemyRagdoll) then
-		self.pEnemyRagdoll:Remove()
-		self.pEnemyRagdoll = nil
+	if IsValid(navigator) and navigator.VJ_IsBeingControlled then
+		local controller = navigator.VJ_TheController
+		local controllerEntity = IsValid(controller) and controller.VJ_TheControllerEntity
+		if IsValid(controllerEntity) then controllerEntity:StopControlling(true) end
+		if not ending and IsValid(controller) and self:Health() > 0 then
+			local control = ents.Create("obj_vj_npccontroller")
+			if IsValid(control) then
+				control.VJCE_Player = controller
+				control:SetControlledNPC(self)
+				control:Spawn()
+				control:StartControlling()
+			end
+		end
 	end
-	self.pIncapacitatedEnemy = nil
+	SafeRemoveEntity(navigator)
+	SafeRemoveEntity(self.pEnemyRagdoll)
+	self.pEnemyRagdoll = nil
+	SafeRemoveEntity(self.Camera)
+	self.Camera = nil
+	SafeRemoveEntity(self.Light1)
+	self.Light1 = nil
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnLeapAttack_AfterStartTimer()
@@ -501,6 +482,14 @@ function ENT:CustomOnThink()
 						if (self.VJ_IsBeingControlled && v:GetClass() ~= "obj_vj_bullseye" && self:IsEntityAlly(v) == false) || self:Disposition(v) == D_HT then
 							if self.HasEnemyIncapacitated then return end
 							if not self:CanIncapacitate(v) then return end
+							local actorMins, actorMaxs = self:GetCollisionBounds()
+							local enemyMins, enemyMaxs = v:GetCollisionBounds()
+							local ride = {
+								enemy = v, parent = v:GetParent(), noDraw = v:GetNoDraw(),
+								jockeyMins = actorMins, jockeyMaxs = actorMaxs, jockeyCollision = self:GetCustomCollisionCheck(),
+								enemyMins = enemyMins, enemyMaxs = enemyMaxs, enemyCollision = v:GetCustomCollisionCheck()
+							}
+							self.JockeyRide = ride
 							self.HasEnemyIncapacitated = true
 							self.nextVassalSound = CurTime()
 							self:SetLocalVelocity(self:GetForward() * 0)
@@ -515,34 +504,51 @@ function ENT:CustomOnThink()
 
 							self:ClearPoseParameters()
 
-							v:SetRenderMode(1)
-							v:SetColor(Color(255, 255, 255, 0))
 							v:SetNoDraw(true)
 
 							self:PlayIncapTagSound("vj_l4d2/music/tags/vassalationhit.mp3")
 
 							if v:IsNPC() then
 								if GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-									if IsValid(v:GetActiveWeapon()) then
-										v:GetActiveWeapon():SetNoDraw(true)
+									local weapon = v:GetActiveWeapon()
+									if IsValid(weapon) then
+										ride.weapon = weapon
+										ride.weaponNoDraw = weapon:GetNoDraw()
+										weapon:SetNoDraw(true)
 									end
 								else
 									v:DropWeapon()
 								end
 							elseif v:IsPlayer() then
-								self:StripEnemyWeapons(v)
 								self:Incap_Lighting(v)
 								self.Light1:SetKeyValue('lightcolor', "89 255 0 255")
 								if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= v then
+									ride.observerMode = v:GetObserverMode()
+									ride.observerTarget = v:GetObserverTarget()
+									ride.camera = self.Camera
 									v:SetObserverMode(OBS_MODE_CHASE)
-									v:SpectateEntity(self.Camera)
-									v:DrawViewModel(false)
-									v:DrawWorldModel(false)
-									v:SetFOV(80)
+									v:SpectateEntity(ride.camera)
 								end
+								hook.Add("StartCommand", self, function(actor, ply, cmd)
+									if actor.JockeyRide ~= ride or ply ~= v then return end
+									cmd:RemoveKey(IN_ATTACK)
+									cmd:RemoveKey(IN_ATTACK2)
+									cmd:RemoveKey(IN_RELOAD)
+									cmd:RemoveKey(IN_USE)
+								end)
+								hook.Add("PlayerSwitchWeapon", self, function(actor, ply)
+									if actor.JockeyRide == ride and ply == v then return true end
+								end)
+								local function releaseVictim(actor, ply)
+									if actor.JockeyRide == ride and ply == v then actor:ResetJockey() end
+								end
+								hook.Add("PostPlayerDeath", self, releaseVictim)
+								hook.Add("PlayerDisconnected", self, releaseVictim)
 							end
 							local ang = v:GetAngles()
 							local mdl = ents.Create("prop_anim_survivor")
+							if not IsValid(mdl) then self:ResetJockey() return end
+							self.pEnemyRagdoll = mdl
 							mdl:SetModel("models/survivors/L4D2_Human_base.mdl")
 							mdl:SetPos(v:GetPos())
 							mdl:SetAngles(ang)
@@ -556,38 +562,55 @@ function ENT:CustomOnThink()
 							mdl:SetLocalPos(Vector(0, 0, 0))
 							self:IncapacitateEnemy(v, mdl)
 
-							local tr = util.TraceLine({start = self:GetPos(), endpos = self:GetPos() - self:GetUp() * 1000, filter = {enemy, self}})
+							local tr = util.TraceLine({start = self:GetPos(), endpos = self:GetPos() - self:GetUp() * 1000, filter = {v, self}})
 							local navigator = ents.Create("npc_vj_jockey_controller")
+							if not IsValid(navigator) then self:ResetJockey() return end
 							navigator:SetPos(tr.HitPos)
 							navigator:Spawn()
 							navigator:SetOwner(self)
 							self.pNavigator = navigator
 							self:SetParent(navigator)
 
-							self:CallOnRemove("Jockey_RemoveNavigator", function(ent)
-								if IsValid(self.pNavigator) then
-									self.pNavigator:Remove()
-								end
+							navigator:CallOnRemove("L4DSI.JockeyRide", function()
+								if IsValid(self) and self.JockeyRide == ride then self:ResetJockey() end
 							end)
 
 							navigator:SetCustomCollisionCheck(true)
-							hook.Add("ShouldCollide", "Jockey_EnableCollisions1", function(ent1, ent2)
-								if (ent1 == self and ent2 == v) || (ent1 == navigator and ent2 == v) || (ent1 == navigator and ent2 == self) then return false end
+							hook.Add("ShouldCollide", self, function(actor, first, second)
+								if actor.JockeyRide ~= ride then return end
+								if first == actor and (second == v or second == navigator) then return false end
+								if second == actor and (first == v or first == navigator) then return false end
+								if (first == navigator and second == v) or (first == v and second == navigator) then return false end
 							end)
-
-							self.pEnemyRagdoll = mdl
-							self.EnemyMoveType = v:GetMoveType()
+							self:CollisionRulesChanged()
+							v:CollisionRulesChanged()
+							navigator:CollisionRulesChanged()
 
 							self:SetCollisionBounds(Vector(-13, -13, self:OBBMaxs().z), Vector(13, 13, self:OBBMaxs().z * 2))
-							v:SetParent(self.pNavigator)
+							v:SetParent(navigator)
 							local mins, maxs = self:GetCollisionBounds()
-							local m1, m2 = v:GetCollisionBounds()
-							self.EnemyCollisionBounds = {m1, m2}
 							v:SetCollisionBounds(mins, maxs)
+							hook.Add("SetupMove", self, function(actor, ply, movement)
+								if actor.JockeyRide ~= ride or not IsValid(navigator) then return end
+								local target, speed, lift
+								if navigator.VJ_IsBeingControlled and ply == navigator.VJ_TheController then
+									target, speed, lift = v, 500, 0
+								elseif not navigator.VJ_IsBeingControlled and not actor.VJ_IsBeingControlled and ply == v then
+									target, speed, lift = navigator, 50, 10
+								end
+								if not IsValid(target) or not target:IsOnGround() then return end
+								local up = target:GetUp() * lift
+								if movement:KeyDown(IN_FORWARD) then target:SetVelocity(target:GetForward() * speed + up) end
+								if movement:KeyDown(IN_BACK) then target:SetVelocity(-target:GetForward() * speed + up) end
+								if movement:KeyDown(IN_MOVELEFT) then target:SetVelocity(-target:GetRight() * speed + up) end
+								if movement:KeyDown(IN_MOVERIGHT) then target:SetVelocity(target:GetRight() * speed + up) end
+							end)
 
 							if self.VJ_IsBeingControlled then
 								local ctrl = self.VJ_TheController
-								ctrl.VJ_TheControllerEntity:StopControlling()
+								local control = IsValid(ctrl) and ctrl.VJ_TheControllerEntity
+								if not IsValid(control) then self:ResetJockey() return end
+								control:StopControlling()
 								if !IsValid(self.pNavigator) then return end
 								local SpawnControllerObject = ents.Create("obj_vj_npccontroller")
 								SpawnControllerObject.VJCE_Player = ctrl
@@ -598,23 +621,8 @@ function ENT:CustomOnThink()
 
 							self:SetAngles(v:GetAngles())
 
-							v:CallOnRemove("jockey_ClearParent", function(ent)
-								if IsValid(self.pIncapacitatedEnemy) && self.pIncapacitatedEnemy == ent then
-									self:ResetJockey()
-								end
-								if ent:IsPlayer() then
-									ent:SetParent(nil)
-								end
-							end)		  
-							hook.Add("PlayerDeath", "player_RemoveCSEnt", function( victim, inflictor, attacker )
-								if victim == self.pIncapacitatedEnemy then
-									victim:SetParent(nil)
-									victim:SetRenderMode(0)
-									victim:SetColor(Color(255, 255, 255, 255))
-									victim:SetObserverMode(0)
-									victim:DrawViewModel(true)
-									victim:DrawWorldModel(true)
-								end
+							v:CallOnRemove("L4DSI.JockeyVictim", function()
+								if IsValid(self) and self.JockeyRide == ride then self:ResetJockey() end
 							end)
 						end
 					end
@@ -640,63 +648,7 @@ function ENT:CustomOnThink()
 				VJ_CreateSound(self,table.Random(self.SoundTbl_MeleeAttack),90,self:VJ_DecideSoundPitch(100,100))
 				self.nextIncapDamage = CurTime() + 1
 			end
-			if self.VJ_IsBeingControlled == false then
-				if enemy:IsPlayer() then
-					hook.Add("SetupMove", "player_RiddenSetupMovement", function(ply, mv, cmd)
-						if self.pIncapacitatedEnemy == ply then
-							if IsValid(self.pNavigator) then
-								local nav = self.pNavigator
-								if mv:KeyDown(IN_FORWARD) then
-									if nav:IsOnGround() then
-										nav:SetVelocity(nav:GetForward() * 50 + nav:GetUp() * 10)
-									end
-								end
-								if mv:KeyDown(IN_BACK) then
-									if nav:IsOnGround() then
-										nav:SetVelocity(-nav:GetForward() * 50 + nav:GetUp() * 10)
-									end
-								end
-								if mv:KeyDown(IN_MOVELEFT) then
-									if nav:IsOnGround() then
-										nav:SetVelocity(-nav:GetRight() * 50 + nav:GetUp() * 10)
-									end
-								end
-								if mv:KeyDown(IN_MOVERIGHT) then
-									if nav:IsOnGround() then
-										nav:SetVelocity(nav:GetRight() * 50 + nav:GetUp() * 10)
-									end
-								end
-							end
-						end
-					end)
-				end
-			else
-				hook.Add("SetupMove", "jockey_RideSetupMovement", function(ply, mv, cmd)
-					if self.VJ_TheController == ply then
-						if !IsValid(enemy) then return end
-						if mv:KeyDown(IN_FORWARD) then
-							if enemy:IsOnGround() then
-								enemy:SetVelocity(enemy:GetForward() * 500)
-							end
-						end
-						if mv:KeyDown(IN_BACK) then
-							if enemy:IsOnGround() then
-								enemy:SetVelocity(-enemy:GetForward() * 500)
-							end
-						end
-						if mv:KeyDown(IN_MOVELEFT) then
-							if enemy:IsOnGround() then
-								enemy:SetVelocity(-enemy:GetRight() * 500)
-							end
-						end
-						if mv:KeyDown(IN_MOVERIGHT) then
-							if enemy:IsOnGround() then
-								enemy:SetVelocity(enemy:GetRight() * 500)
-							end
-						end
-					end
-				end)
-			end
+			if self.pIncapacitatedEnemy ~= enemy then return end
 			if enemy:IsPlayer() then
 				if enemy:Alive() == true then
 					enemy:SetLocalPos(Vector(0, 0, 0))
@@ -771,15 +723,17 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnDeath_AfterCorpseSpawned(dmginfo,hitgroup,GetCorpse)
 	self:L4D2_DeathMessage("EKS",dmginfo:GetAttacker())
-	self:ResetJockey()
+	self:ResetJockey(true)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnPriorToKilled(dmginfo,hitgroup)
+	self:ResetJockey(true)
 	self:VJ_ACT_PLAYACTIVITY("ACT_DIERAGDOLL",true,1.74,false)
 end	  
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnRemove()
-	self:ResetJockey()
+	hook.Remove("KeyPress", self)
+	self:ResetJockey(true)
 end
 /*-----------------------------------------------
 	*** Copyright (c) 2018-2021 by Hirasmous, All rights reserved. ***
