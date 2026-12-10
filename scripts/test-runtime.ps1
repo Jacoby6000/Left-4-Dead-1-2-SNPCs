@@ -1,7 +1,7 @@
 param(
     [string]$GameDirectory='C:\Program Files (x86)\Steam\steamapps\common\GarrysMod',
     [ValidateRange(30000,180000)][int]$TimeoutMilliseconds=100000,
-    [ValidateSet('baseline-v1','smoker-v1')][string]$Scenario='baseline-v1'
+    [ValidateSet('baseline-v1','smoker-v1','charger-v1','jockey-v1')][string]$Scenario='baseline-v1'
 )
 $ErrorActionPreference='Stop'
 if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'Run the GMod fixture in the interactive Windows desktop session.' }

@@ -114,8 +114,6 @@ ENT.IncapSong = nil
 ENT.Light1 = nil
 ENT.Light2 = nil
 ENT.Light3 = nil
-ENT.tblEnemyWeapons = {}
-ENT.tblEnemyAmmo = {}
 ENT.GhostRunAwayT = CurTime()
 ENT.CanSpawnWhileGhosted = false
 ENT.HasSpawned = false
@@ -124,7 +122,6 @@ ENT.IsCharging = false
 ENT.NextChargeTime = CurTime()
 ENT.ChargeStopT = CurTime()
 ENT.PummelType = "Down"
-ENT.EnemyMoveType = 3
 ENT.NextAlertSound = CurTime() 
 ENT.HasRandomAlertSounds = false
 
@@ -291,41 +288,62 @@ function ENT:PummelEnemy(v)
 						end
 
 						self.pIncapacitatedEnemy = enemy
+						local pin = {
+							enemy = enemy, parent = enemy:GetParent(), moveType = enemy:GetMoveType(),
+							noDraw = enemy:GetNoDraw(),
+							noThink = enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION),
+							chargerCollision = self:GetCustomCollisionCheck(), enemyCollision = enemy:GetCustomCollisionCheck()
+						}
+						self.ChargerPin = pin
 						
 						self:SpawnCamera(self,35)
 						timer.Stop("Charger"..self:EntIndex().."_HitWall")
 
-						self.EnemyMoveType = enemy:GetMoveType()
 						if enemy:IsNPC() then
 							enemy:SetMoveType(MOVETYPE_FLY)
 							if GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-								if IsValid(enemy:GetActiveWeapon()) then
-									enemy:GetActiveWeapon():SetNoDraw(true)
+								local weapon = enemy:GetActiveWeapon()
+								if IsValid(weapon) then
+									pin.weapon = weapon
+									pin.weaponNoDraw = weapon:GetNoDraw()
+									weapon:SetNoDraw(true)
 								end
 							else
 								enemy:DropWeapon()
 							end
 						elseif enemy:IsPlayer() then
-							self:StripEnemyWeapons(enemy)
 							self:Incap_Lighting(enemy,false)
 							self.Light1:SetKeyValue('lightcolor', "255 255 255 255")
 							enemy:SetMoveType(MOVETYPE_CUSTOM)
 							if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
+								pin.observerMode = enemy:GetObserverMode()
+								pin.observerTarget = enemy:GetObserverTarget()
+								pin.camera = self.Camera
 								enemy:SetObserverMode(OBS_MODE_CHASE)
-								enemy:SpectateEntity(self.Camera)
-								enemy:DrawViewModel(false)
-								enemy:DrawWorldModel(false)
-								enemy:SetFOV(80)
+								enemy:SpectateEntity(pin.camera)
 							end
+							hook.Add("StartCommand", self, function(actor, ply, cmd)
+								if actor.ChargerPin ~= pin or ply ~= enemy then return end
+								cmd:RemoveKey(IN_ATTACK)
+								cmd:RemoveKey(IN_ATTACK2)
+								cmd:RemoveKey(IN_RELOAD)
+								cmd:RemoveKey(IN_USE)
+							end)
+							hook.Add("PlayerSwitchWeapon", self, function(actor, ply)
+								if actor.ChargerPin == pin and ply == enemy then return true end
+							end)
+							local function releaseVictim(actor, ply)
+								if actor.ChargerPin == pin and ply == enemy then actor:DismountCharger() end
+							end
+							hook.Add("PostPlayerDeath", self, releaseVictim)
+							hook.Add("PlayerDisconnected", self, releaseVictim)
 						end
 						self.pIncapacitatedEnemy = v
 						self.nextIncapSong = CurTime()
 						self:SetCustomCollisionCheck(true)
 						enemy:SetCustomCollisionCheck(true)				 
 						local ang = self:GetAngles()
-						enemy:SetRenderMode(1)
-						enemy:SetColor(Color(255, 255, 255, 0))
-						enemy:SetNoDraw(true)								
+						enemy:SetNoDraw(true)
 						local tr = util.TraceLine({start = self:GetPos() + self:GetUp() * self:OBBMins():Distance(self:OBBMaxs()), endpos = self:GetPos() - self:GetUp() * self:OBBMaxs():Distance(self:OBBMins()), filter = {self, enemy}})
 						if IsValid(self.pEnemyRagdoll) then
 							self.pEnemyRagdoll:Remove()
@@ -355,30 +373,19 @@ function ENT:PummelEnemy(v)
 							self:IncapacitateEnemy(enemy, mdl)
 						end
 
-						hook.Add("ShouldCollide", "Charger_EnableCollisions", function(ent1, ent2)
-							if (ent1 == self and ent2 == enemy) or (ent1 == self and ent2 == mdl) then return false end
+						hook.Add("ShouldCollide", self, function(actor, first, second)
+							if actor.ChargerPin ~= pin then return end
+							if (first == actor and (second == enemy or second == mdl)) or
+								(second == actor and (first == enemy or first == mdl)) then return false end
 						end)
+						self:CollisionRulesChanged()
+						enemy:CollisionRulesChanged()
 
 						self.pEnemyRagdoll = mdl
 						enemy:SetParent(self)
 						enemy:SetPos(self:GetPos())	
-						enemy:CallOnRemove("charger_ClearParent", function(ent)
-							if IsValid(self.pIncapacitatedEnemy) && self.pIncapacitatedEnemy == ent then
-								self:DismountCharger()
-							end
-							if ent:IsPlayer() then
-								ent:SetParent(nil)
-							end
-						end)		  
-						hook.Add("PlayerDeath", "player_RemoveCSEnt", function( victim, inflictor, attacker )
-							if victim == self.pIncapacitatedEnemy then
-								victim:SetParent(nil)
-								victim:SetRenderMode(0)
-								victim:SetColor(Color(255, 255, 255, 255))
-								victim:SetObserverMode(0)
-								victim:DrawViewModel(true)
-								victim:DrawWorldModel(true)
-							end
+						enemy:CallOnRemove("L4DSI.ChargerVictim", function()
+							if IsValid(self) and self.ChargerPin == pin then self:DismountCharger() end
 						end)
 					end
 				end
@@ -388,6 +395,9 @@ function ENT:PummelEnemy(v)
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:DismountCharger()
+	local pin = self.ChargerPin
+	self.ChargerPin = nil
+	self.pIncapacitatedEnemy = nil
 	self.MovementType = VJ_MOVETYPE_GROUND
 	self.HasEnemyIncapacitated = false
 	if self.VJ_IsBeingControlled then
@@ -399,28 +409,46 @@ function ENT:DismountCharger()
 		self.IncapSong:Stop()
 		self.IncapSong = nil
 	end
-	if !IsValid(self.pIncapacitatedEnemy) then return end
-	local enemy = self.pIncapacitatedEnemy
-	enemy:SetParent(nil)
-	enemy:SetPos(self:GetPos() + self:GetUp() * 5)
-	hook.Add("ShouldCollide", "Charger_EnableCollisions", function(ent1, ent2)
-		if (ent1 == self and ent2 == enemy) then return true end
-	end)
-	if enemy:IsNPC() && GetConVar("vj_l4d2_npcs_dropweapons"):GetInt() == 0 then
-		if IsValid(enemy:GetActiveWeapon()) then
-			enemy:GetActiveWeapon():SetNoDraw(false)
+	if not pin then return end
+	hook.Remove("ShouldCollide", self)
+	hook.Remove("StartCommand", self)
+	hook.Remove("PlayerSwitchWeapon", self)
+	hook.Remove("PostPlayerDeath", self)
+	hook.Remove("PlayerDisconnected", self)
+	self:SetCustomCollisionCheck(pin.chargerCollision)
+	self:CollisionRulesChanged()
+	local enemy = pin.enemy
+	local reposition = false
+	if IsValid(enemy) then
+		enemy:RemoveCallOnRemove("L4DSI.ChargerVictim")
+		enemy:SetNoDraw(pin.noDraw)
+		if not pin.noThink then enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION) end
+		if enemy:GetMoveType() == MOVETYPE_FLY or enemy:GetMoveType() == MOVETYPE_CUSTOM then enemy:SetMoveType(pin.moveType) end
+		enemy:SetCustomCollisionCheck(pin.enemyCollision)
+		enemy:CollisionRulesChanged()
+		if enemy:GetParent() == self then
+			enemy:SetParent(IsValid(pin.parent) and pin.parent or nil)
+			reposition = not IsValid(pin.parent) and enemy:Health() > 0
+		end
+		if enemy:IsPlayer() then
+			self:Incap_Lighting(enemy, true)
+			if pin.camera and enemy:GetObserverTarget() == pin.camera then
+				enemy:SpectateEntity(IsValid(pin.observerTarget) and pin.observerTarget or NULL)
+				enemy:SetObserverMode(pin.observerMode)
+			end
+		elseif IsValid(pin.weapon) and pin.weapon:GetOwner() == enemy then
+			pin.weapon:SetNoDraw(pin.weaponNoDraw)
 		end
 	end
-	enemy:SetRenderMode(0)
-	enemy:SetColor(Color(255, 255, 255, 255))
-	if enemy:GetNoDraw() == true then
-		enemy:SetNoDraw(false)
-	end
-	if enemy:IsEFlagSet(EFL_NO_THINK_FUNCTION) then
-		enemy:RemoveEFlags(EFL_NO_THINK_FUNCTION)
-	end
-	enemy:SetMoveType(self.EnemyMoveType)
+	SafeRemoveEntity(self.pEnemyRagdoll)
+	self.pEnemyRagdoll = nil
+	SafeRemoveEntity(self.Camera)
+	self.Camera = nil
+	SafeRemoveEntity(self.Light1)
+	self.Light1 = nil
+	if not reposition then return end
 
+	enemy:SetPos(self:GetPos() + self:GetUp() * 5)
 	local ene = enemy
 	local pos = enemy:GetPos()
 	local pX = Vector(pos.x + enemy:OBBMaxs().x * 2 + 2, pos.y , pos.z)
@@ -482,40 +510,6 @@ function ENT:DismountCharger()
 		ene:SetPos(self:GetPos())
 	end
 
-	if enemy:IsPlayer() then
-		self:Incap_Lighting(enemy, true)
-		if self.VJ_IsBeingControlled == false && self.VJ_TheController ~= enemy then
-			enemy:SetObserverMode(0)
-			enemy:DrawViewModel(true)
-			enemy:DrawWorldModel(true)
-		end
-		if table.Count(self.tblEnemyWeapons) > 0 then
-			for i = 1, table.Count(self.tblEnemyWeapons) do
-				local tbl = self.tblEnemyWeapons
-				enemy.VJ_CanBePickedUpWithOutUse = true
-				enemy.VJ_CanBePickedUpWithOutUse_Class = tbl[i][1]
-				enemy:Give(tbl[i][1], true)
-				local wpn = enemy:GetWeapon(tbl[i][1])
-				if tbl[i][2][1] ~= -1 then
-					wpn:SetClip1(tbl[i][2][2])
-				end
-				if tbl[i][3][1] ~= -1 then
-					wpn:SetClip2(tbl[i][3][2])
-				end
-			end
-			if enemy:HasWeapon(self.EnemyActiveWeapon) then
-				enemy:SetActiveWeapon(enemy:GetWeapon(self.EnemyActiveWeapon))
-			end
-		end
-		for a, c in ipairs(self.tblEnemyAmmo) do
-			enemy:GiveAmmo(c, game.GetAmmoName(a), true)
-		end
-	end
-	if IsValid(self.pEnemyRagdoll) then
-		self.pEnemyRagdoll:Remove()
-		self.pEnemyRagdoll = nil
-	end
-	self.pIncapacitatedEnemy = nil
 end
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:CustomOnLeapAttack_AfterStartTimer()

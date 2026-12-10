@@ -54,7 +54,7 @@ local function actor(index, ply)
 		end)
 	end)
 end
-return function(scenario)
+return function(scenario, fixture)
 	report.scenario = scenario
 	hook.Add("InitPostEntity", "L4DSICompatBaseline", function()
 		timer.Simple(8, function()
@@ -65,9 +65,9 @@ return function(scenario)
 			end)
 			if not IsValid(ply) then finish() return end
 			ply:SetMaxHealth(10000) ply:SetHealth(10000)
-			if scenario == "smoker-v1" then
-				local testSmoker = include("l4d_si_compat_dev/smoker.lua")
-				testSmoker(ply, check, report, finish)
+			if fixture then
+				local test = include("l4d_si_compat_dev/" .. fixture .. ".lua")
+				test(ply, check, report, finish)
 			else
 				ply:SendLua('include("l4d_si_compat_dev/runtime_client.lua")')
 				actor(1, ply)
